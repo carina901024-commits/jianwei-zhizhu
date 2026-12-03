@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Camera, Search, Trash2, RotateCcw } from 'lucide-react'
+import { Camera, Search, Trash2, RotateCcw, CheckSquare, X } from 'lucide-react'
 import { questionRepo } from '../db/repo'
 import { useAppStore } from '../store/appStore'
 import { AssetImage } from '../components/AssetImage'
 import type { Question } from '../types'
 
-// ===== 错题本首页：统计 / 筛选 / 搜索 / 列表 / 收题入口 =====
+// ===== 错题本首页：统计 / 筛选 / 搜索 / 列表（单个删除 / 批量删除） / 回收站 =====
 
-type StatusFilter = 'all' | 'learning' | 'mastered'
+type StatusFilter = 'all' | 'learning' | 'mastered' | 'trash'
 
 export function Home() {
   const { user, subjects } = useAppStore()
@@ -18,26 +18,72 @@ export function Home() {
   const statusParam = sp.get('status') as StatusFilter | null
   const [status, setStatus] = useState<StatusFilter>(statusParam ?? 'all')
   const [search, setSearch] = useState('')
+  const [selectMode, setSelectMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const navigate = useNavigate()
 
   useEffect(() => { if (statusParam) setStatus(statusParam) }, [statusParam])
 
-  const load = useCallback(() => {
+  const isTrash = status === 'trash'
+
+  const load = useCallback(async () => {
     if (!user) return
-    questionRepo.list(user.id, {
-      subjectId: subjectId || undefined,
-      status,
-      search: search.trim() || undefined,
-    }).then(setQuestions)
+    if (status === 'trash') {
+      const all = await questionRepo.list(user.id, { includeDeleted: true })
+      setQuestions(all.filter((q) => q.deletedAt))
+    } else {
+      setQuestions(await questionRepo.list(user.id, {
+        subjectId: subjectId || undefined,
+        status,
+        search: search.trim() || undefined,
+      }))
+    }
   }, [user, subjectId, status, search])
 
   useEffect(() => { load() }, [load])
 
+  // 切换视图时退出批量模式
+  useEffect(() => { exitSelect() }, [status, subjectId, search])
+
   const stats = useMemo(() => {
-    const learning = questions.filter((q) => q.status === 'learning').length
-    const mastered = questions.filter((q) => q.status === 'mastered').length
+    const learning = questions.filter((q) => q.status === 'learning' && !q.deletedAt).length
+    const mastered = questions.filter((q) => q.status === 'mastered' && !q.deletedAt).length
     return { learning, mastered, total: questions.length }
   }, [questions])
+
+  function exitSelect() {
+    setSelectMode(false)
+    setSelectedIds(new Set())
+  }
+
+  function toggleSelect(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  async function deleteOne(id: string) {
+    if (!confirm('删除后进入回收站，可在「错题本 → 回收站」恢复。确定删除吗？')) return
+    await questionRepo.softDelete(id)
+    load()
+  }
+
+  async function batchDelete() {
+    const n = selectedIds.size
+    if (n === 0) return
+    if (!confirm(`将 ${n} 题移入回收站（可恢复）。确定吗？`)) return
+    for (const id of selectedIds) await questionRepo.softDelete(id)
+    exitSelect()
+    load()
+  }
+
+  function selectAll() {
+    if (selectedIds.size >= questions.length) { setSelectedIds(new Set()); return }
+    setSelectedIds(new Set(questions.map((q) => q.id)))
+  }
 
   if (!user) return null
 
@@ -51,17 +97,19 @@ export function Home() {
         </div>
       </div>
 
-      <div className="stat-row">
-        <button className="stat-card" onClick={() => setStatus('learning')}>
-          <b className="c-learning">{stats.learning}</b><span>待攻克</span>
-        </button>
-        <button className="stat-card" onClick={() => setStatus('mastered')}>
-          <b className="c-mastered">{stats.mastered}</b><span>已掌握</span>
-        </button>
-        <button className="stat-card" onClick={() => setStatus('all')}>
-          <b>{stats.total}</b><span>全部</span>
-        </button>
-      </div>
+      {!isTrash && (
+        <div className="stat-row">
+          <button className="stat-card" onClick={() => setStatus('learning')}>
+            <b className="c-learning">{stats.learning}</b><span>待攻克</span>
+          </button>
+          <button className="stat-card" onClick={() => setStatus('mastered')}>
+            <b className="c-mastered">{stats.mastered}</b><span>已掌握</span>
+          </button>
+          <button className="stat-card" onClick={() => setStatus('all')}>
+            <b>{stats.total}</b><span>全部</span>
+          </button>
+        </div>
+      )}
 
       <div className="chip-row">
         <button className={`chip${subjectId === '' ? ' active' : ''}`} onClick={() => setSubjectId('')}>全部学科</button>
@@ -77,32 +125,90 @@ export function Home() {
         <input placeholder="搜索错题标题" value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
 
-      {questions.length === 0 ? (
-        <div className="empty-state">
-          <div className="empty-emoji">📷</div>
-          <p>还没有错题<br />拍一张作业或试卷开始收集吧</p>
-          <button className="btn-primary" onClick={() => navigate('/capture')}>
-            <Camera size={16} /> 开始收题
+      {/* 工具行：批量管理 / 回收站 */}
+      <div className="list-tools">
+        {!isTrash && (
+          <button className={`btn-ghost small${selectMode ? ' active' : ''}`} onClick={() => (selectMode ? exitSelect() : setSelectMode(true))}>
+            <CheckSquare size={14} /> {selectMode ? '退出批量管理' : '批量管理'}
           </button>
+        )}
+        <button className={`btn-ghost small${isTrash ? ' active' : ''}`} onClick={() => setStatus(isTrash ? 'all' : 'trash')}>
+          <Trash2 size={14} /> 回收站
+        </button>
+      </div>
+
+      {isTrash && (
+        <div className="trash-banner">
+          回收站 · {questions.length} 题
+          <span className="muted small">可恢复或彻底删除</span>
         </div>
+      )}
+
+      {questions.length === 0 ? (
+        isTrash ? (
+          <div className="empty-state small"><p>回收站是空的</p></div>
+        ) : (
+          <div className="empty-state">
+            <div className="empty-emoji">📷</div>
+            <p>还没有错题<br />拍一张作业或试卷开始收集吧</p>
+            <button className="btn-primary" onClick={() => navigate('/capture')}>
+              <Camera size={16} /> 开始收题
+            </button>
+          </div>
+        )
       ) : (
         <div className="q-list">
           {questions.map((q) => (
-            <QuestionCard key={q.id} q={q} onClick={() => navigate(`/questions/${q.id}`)} onChanged={load} />
+            <QuestionCard
+              key={q.id}
+              q={q}
+              showTrash={isTrash}
+              selectMode={selectMode && !isTrash}
+              checked={selectedIds.has(q.id)}
+              onToggle={() => toggleSelect(q.id)}
+              onClick={() => navigate(`/questions/${q.id}`)}
+              onChanged={load}
+            />
           ))}
+        </div>
+      )}
+
+      {/* 批量操作栏 */}
+      {selectMode && !isTrash && (
+        <div className="batch-bar" role="toolbar" aria-label="批量操作">
+          <button className="btn-ghost small" onClick={selectAll}>{selectedIds.size >= questions.length && questions.length > 0 ? '取消全选' : '全选'}</button>
+          <span className="muted small">已选 {selectedIds.size} 题</span>
+          <button className="btn-danger" disabled={selectedIds.size === 0} onClick={batchDelete}>
+            <Trash2 size={14} /> 删除所选
+          </button>
+          <button className="btn-ghost small" onClick={exitSelect} aria-label="退出批量管理"><X size={14} /></button>
         </div>
       )}
     </div>
   )
 }
 
-function QuestionCard({ q, onClick, onChanged }: { q: Question; onClick: () => void; onChanged: () => void }) {
+function QuestionCard({ q, onClick, onChanged, showTrash, selectMode, checked, onToggle }: {
+  q: Question
+  onClick: () => void
+  onChanged: () => void
+  showTrash?: boolean
+  selectMode?: boolean
+  checked?: boolean
+  onToggle?: () => void
+}) {
   const { subjects, categories } = useAppStore()
   const subject = subjects.find((s) => s.id === q.subjectId)
   const category = categories.find((c) => c.id === q.categoryId)
 
   return (
-    <div className="q-card" onClick={onClick}>
+    <div
+      className={`q-card${selectMode ? ' selectable' : ''}${checked ? ' checked' : ''}`}
+      onClick={selectMode ? onToggle : onClick}
+    >
+      {selectMode && (
+        <span className={`q-check${checked ? ' on' : ''}`} aria-hidden={!checked}>{checked ? '✓' : ''}</span>
+      )}
       <AssetImage assetId={q.mainAssetId} className="q-thumb" alt={q.title} />
       <div className="q-info">
         <div className="q-title">{q.title}</div>
@@ -118,18 +224,31 @@ function QuestionCard({ q, onClick, onChanged }: { q: Question; onClick: () => v
           <span className="q-count">答对 {q.correctCount} 次</span>
         </div>
       </div>
-      {q.deletedAt && (
-        <DeletedActions q={q} onChanged={onChanged} />
+      {showTrash ? (
+        <div className="deleted-actions" onClick={(e) => e.stopPropagation()}>
+          <button title="恢复到错题本" aria-label="恢复" onClick={async () => { await questionRepo.restore(q.id); onChanged() }}><RotateCcw size={16} /></button>
+          <button title="彻底删除（不可恢复）" aria-label="彻底删除" onClick={async () => {
+            if (confirm('彻底删除后不可恢复（练习卷快照不受影响）。确定吗？')) {
+              await questionRepo.hardDelete(q.id)
+              onChanged()
+            }
+          }}><Trash2 size={16} /></button>
+        </div>
+      ) : (
+        !selectMode && (
+          <button
+            className="q-del icon-btn danger"
+            aria-label={`删除错题：${q.title}`}
+            title="删除（进入回收站）"
+            onClick={(e) => {
+              e.stopPropagation()
+              if (confirm('删除后进入回收站，可在「错题本 → 回收站」恢复。确定删除吗？')) {
+                questionRepo.softDelete(q.id).then(onChanged)
+              }
+            }}
+          ><Trash2 size={16} /></button>
+        )
       )}
-    </div>
-  )
-}
-
-function DeletedActions({ q, onChanged }: { q: Question; onChanged: () => void }) {
-  return (
-    <div className="deleted-actions" onClick={(e) => e.stopPropagation()}>
-      <button title="恢复" onClick={async () => { await questionRepo.restore(q.id); onChanged() }}><RotateCcw size={16} /></button>
-      <button title="彻底删除" onClick={async () => { if (confirm('彻底删除后不可恢复，确定吗？')) { await questionRepo.hardDelete(q.id); onChanged() } }}><Trash2 size={16} /></button>
     </div>
   )
 }
