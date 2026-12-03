@@ -112,7 +112,16 @@ export const assetRepo = {
     const blob = a.blob instanceof Blob ? a.blob : new Blob([a.blob as unknown as ArrayBuffer], { type: a.mime })
     // Blob → ArrayBuffer：规避 Safari / WebView 的 Blob 存储限制
     const data = await blob.arrayBuffer()
-    await (await getDB()).put('assets', { ...a, blob: data as unknown as Blob })
+    try {
+      await (await getDB()).put('assets', { ...a, blob: data as unknown as Blob })
+    } catch (e) {
+      // 配额不足：包装为带明确建议的错误，不覆盖不清空旧数据，由上层 UI 展示
+      const err = e as { name?: string; code?: number }
+      if (err?.name === 'QuotaExceededError' || err?.code === 22) {
+        throw new Error('浏览器存储空间不足（配额已满）。原有数据未受影响。建议先在「设置 → 数据管理」导出备份，或清理未引用资源后再试。')
+      }
+      throw e
+    }
   },
   async delete(id: ID): Promise<void> {
     await (await getDB()).delete('assets', id)
@@ -122,6 +131,61 @@ export const assetRepo = {
 function unwrapAssetBlob(a: Asset): Blob {
   if (a.blob instanceof Blob) return a.blob
   return new Blob([a.blob as unknown as ArrayBuffer], { type: a.mime })
+}
+
+/** 将 oldId 的全部引用改写为 newId（题目主图/原图/附图、练习卷快照、草稿）。
+ *  返回改写后的引用计数（断言 newId != oldId 由调用方保证）。 */
+export async function retargetAssetReferences(oldId: string, newId: string): Promise<number> {
+  if (oldId === newId) return 0
+  const db = await getDB()
+  let refs = 0
+  const tx = db.transaction(['questions', 'papers', 'drafts'], 'readwrite')
+  let cursor = await tx.objectStore('questions').openCursor()
+  while (cursor) {
+    const q = cursor.value
+    const touch = (id?: string) => {
+      if (id === oldId) { refs += 1; return newId }
+      return id
+    }
+    const nextMain = touch(q.mainAssetId)
+    const nextOrig = touch(q.originalAssetId)
+    const auxChanged = (q.auxAssetIds ?? []).includes(oldId)
+    const nextAux = (q.auxAssetIds ?? []).map((a) => touch(a))
+    if (nextMain !== q.mainAssetId || nextOrig !== q.originalAssetId || auxChanged) {
+      await cursor.update({
+        ...q,
+        mainAssetId: nextMain as string, // touch 仅等值替换，主图类型保持 string
+        originalAssetId: nextOrig,
+        auxAssetIds: nextAux as string[],
+        updatedAt: new Date().toISOString(),
+      })
+    }
+    cursor = await cursor.continue()
+  }
+  let pcursor = await tx.objectStore('papers').openCursor()
+  while (pcursor) {
+    const p = pcursor.value
+    let changed = false
+    const items = p.items.map((it) => {
+      const next = { ...it }
+      if (next.assetId === oldId) { next.assetId = newId; changed = true; refs += 1 }
+      if (next.originalAssetId === oldId) { next.originalAssetId = newId; changed = true; refs += 1 }
+      return next
+    })
+    if (changed) { await pcursor.update({ ...p, items }); }
+    pcursor = await pcursor.continue()
+  }
+  let dcursor = await tx.objectStore('drafts').openCursor()
+  while (dcursor) {
+    const d = dcursor.value
+    if (d.sourceAssetId === oldId) {
+      refs += 1
+      await dcursor.update({ ...d, sourceAssetId: newId })
+    }
+    dcursor = await dcursor.continue()
+  }
+  await tx.done
+  return refs
 }
 
 // ---------- questions ----------

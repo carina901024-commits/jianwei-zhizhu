@@ -6,6 +6,7 @@ import {
 import { clearUserData, exportUserData, importUserData } from '../services/backup'
 import { vocabRepo, subjectRepo, questionRepo, newId } from '../db/repo'
 import { useAppStore } from '../store/appStore'
+import { StoragePanel } from './StoragePanel'
 import type { Subject, VocabKind } from '../types'
 
 // ===== 设置：用户 / 偏好 / 常用命名 / 标签管理（含学科）/ 数据管理 / 使用指南 =====
@@ -133,6 +134,7 @@ export function Settings() {
       {/* 数据管理 */}
       <div className="panel">
         <h3>数据管理</h3>
+        <StoragePanel />
         <div className="form-row inline">
           <button className="btn-ghost" onClick={doExport}><Download size={15} /> 导出备份（含图片）</button>
           <button className="btn-ghost" onClick={() => importRef.current?.click()}><Upload size={15} /> 导入备份</button>

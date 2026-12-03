@@ -1,0 +1,285 @@
+import { getDB } from '../db/db'
+import { assetRepo, questionRepo, retargetAssetReferences } from '../db/repo'
+import {
+  compressAssetBlob, estimateCompressedBytes, shouldCompress,
+} from './image'
+import type { CompressOptions } from './image'
+import type { AssetKind } from '../types'
+
+// ===== 存储占用估算 与 图片体积管理 =====
+// 数值口径区分：
+//  - navigator.storage.estimate() = 浏览器估算值（站点总用量，含同源缓存等其他数据，非仅本应用）
+//  - assets store Blob 字节求和 = 本应用图片精确统计
+
+export interface ByteStats {
+  count: number
+  bytes: number
+  byKind: { kind: AssetKind | 'other'; count: number; bytes: number }[]
+}
+
+const KIND_LABEL: Record<string, string> = {
+  source: '原图', crop: '裁剪', processed: '处理图',
+  original: '原始留存', thumb: '缩略图', aux: '附图', other: '其他',
+}
+
+export function kindLabel(kind: string): string {
+  return KIND_LABEL[kind] ?? KIND_LABEL.other
+}
+
+/** 字节 → KB/MB/GB，统一保留 1 位小数（小于 1KB 显示 B） */
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—'
+  if (bytes < 1024) return `${Math.round(bytes)} B`
+  const kb = bytes / 1024
+  if (kb < 1024) return `${kb.toFixed(1)} KB`
+  const mb = kb / 1024
+  if (mb < 1024) return `${mb.toFixed(1)} MB`
+  return `${(mb / 1024).toFixed(1)} GB`
+}
+
+export interface BrowserEstimate {
+  supported: boolean
+  reason?: string
+  usage?: number // 浏览器估算：站点已用
+  quota?: number // 浏览器估算：配额
+  percent?: number
+}
+
+/** navigator.storage.estimate()；不支持或异常时返回友好状态，不抛错 */
+export async function estimateStorage(): Promise<BrowserEstimate> {
+  try {
+    const st = (navigator as Navigator & { storage?: StorageManager }).storage
+    if (!st || typeof st.estimate !== 'function') {
+      return { supported: false, reason: '当前浏览器不支持存储用量估算 API' }
+    }
+    const est = await st.estimate()
+    if (typeof est.usage !== 'number' || typeof est.quota !== 'number' || est.quota <= 0) {
+      return { supported: false, reason: '浏览器暂未返回可用数据' }
+    }
+    return {
+      supported: true,
+      usage: est.usage,
+      quota: est.quota,
+      percent: Math.min(100, Math.round((est.usage / est.quota) * 1000) / 10),
+    }
+  } catch (e) {
+    return { supported: false, reason: e instanceof Error ? e.message : '估算失败' }
+  }
+}
+
+/** 申请持久化存储：这是向浏览器发出的保护性请求，避免站点数据被自动清理；
+ *  不等于永久备份，也不能阻止用户主动清除浏览器数据。 */
+export async function requestPersistentStorage(): Promise<{ granted: boolean; supported: boolean }> {
+  try {
+    const st = (navigator as Navigator & { storage?: StorageManager }).storage
+    if (!st || typeof st.persist !== 'function') return { granted: false, supported: false }
+    const granted = await st.persist()
+    return { granted, supported: true }
+  } catch {
+    return { granted: false, supported: true }
+  }
+}
+
+export async function isPersistent(): Promise<boolean> {
+  try {
+    const st = (navigator as Navigator & { storage?: StorageManager }).storage
+    if (!st || typeof st.persisted !== 'function') return false
+    return await st.persisted()
+  } catch {
+    return false
+  }
+}
+
+/** 本应用 assets store 精确统计：图片数量与 Blob 字节求和（按 kind 分组） */
+export async function sumAssets(): Promise<ByteStats> {
+  const db = await getDB()
+  const all = await db.getAll('assets')
+  const byKind = new Map<string, { count: number; bytes: number }>()
+  let bytes = 0
+  for (const a of all) {
+    const size = a.blob instanceof Blob ? a.blob.size : (a.blob as unknown as ArrayBuffer).byteLength
+    const k = (a.kind as string) || 'other'
+    const cur = byKind.get(k) ?? { count: 0, bytes: 0 }
+    cur.count += 1
+    cur.bytes += size
+    byKind.set(k, cur)
+    bytes += size
+  }
+  return {
+    count: all.length,
+    bytes,
+    byKind: [...byKind.entries()]
+      .map(([kind, v]) => ({ kind: kind as AssetKind | 'other', ...v }))
+      .sort((a, b) => b.bytes - a.bytes),
+  }
+}
+
+/** 识别未被任何题目 / 草稿 / 练习卷引用的孤儿资产（这些才是可安全删除的） */
+export async function findOrphanAssets(): Promise<{ id: string; bytes: number; kind: string }[]> {
+  const db = await getDB()
+  const used = new Set<string>()
+  for (const q of await db.getAll('questions')) {
+    if (q.mainAssetId) used.add(q.mainAssetId)
+    if (q.originalAssetId) used.add(q.originalAssetId)
+    for (const a of q.auxAssetIds ?? []) used.add(a)
+  }
+  for (const d of await db.getAll('drafts')) if (d.sourceAssetId) used.add(d.sourceAssetId)
+  for (const p of await db.getAll('papers')) {
+    for (const it of p.items) {
+      if (it.assetId) used.add(it.assetId)
+      if (it.originalAssetId) used.add(it.originalAssetId)
+    }
+  }
+  const all = await db.getAll('assets')
+  return all
+    .filter((a) => !used.has(a.id))
+    .map((a) => ({
+      id: a.id,
+      bytes: a.blob instanceof Blob ? a.blob.size : (a.blob as unknown as ArrayBuffer).byteLength,
+      kind: (a.kind as string) || 'other',
+    }))
+}
+
+/** 删除前再次核对引用（防御并发新增），逐个删除并汇报 */
+export async function deleteOrphans(ids: string[], onProgress?: (done: number, total: number) => void): Promise<{ deleted: number; failed: number }> {
+  const db = await getDB()
+  const used = new Set<string>()
+  for (const q of await db.getAll('questions')) {
+    if (q.mainAssetId) used.add(q.mainAssetId)
+    if (q.originalAssetId) used.add(q.originalAssetId)
+    for (const a of q.auxAssetIds ?? []) used.add(a)
+  }
+  for (const d of await db.getAll('drafts')) if (d.sourceAssetId) used.add(d.sourceAssetId)
+  for (const p of await db.getAll('papers')) {
+    for (const it of p.items) {
+      if (it.assetId) used.add(it.assetId)
+      if (it.originalAssetId) used.add(it.originalAssetId)
+    }
+  }
+  let deleted = 0
+  let failed = 0
+  let done = 0
+  for (const id of ids) {
+    try {
+      if (used.has(id)) { failed += 1 } // 已被引用，跳过不删
+      else { await assetRepo.delete(id); deleted += 1 }
+    } catch {
+      failed += 1
+    }
+    done += 1
+    onProgress?.(done, ids.length)
+  }
+  void db
+  return { deleted, failed }
+}
+
+// ===== 批量压缩编排 =====
+
+export interface CompressProgress {
+  done: number
+  total: number
+  current?: string
+}
+
+export interface CompressSummary {
+  total: number
+  success: number
+  skipped: number // 已足够小，无需压缩
+  failed: number
+  savedBytes: number
+  failures: { id: string; error: string }[]
+}
+
+/** 压缩资产的具体实现（可注入替换以便测试） */
+export type CompressFn = (asset: { blob: Blob; width: number; height: number }, opts: { maxSide: number; quality: number }) =>
+  Promise<{ blob: Blob; width: number; height: number; mime: string }>
+
+export const defaultCompress: CompressFn = (asset, opts) => compressAssetBlob(asset.blob, opts)
+
+/** 压缩哪些资产：排除缩略图与过小的图，返回候选 id 列表与可释放空间估算值 */
+export async function compressCandidates(opts: { maxSide: number; quality: number }): Promise<{
+  ids: string[]
+  estimatedSavings: number
+}> {
+  const db = await getDB()
+  const all = await db.getAll('assets')
+  const ids: string[] = []
+  let estimatedSavings = 0
+  for (const a of all) {
+    if (a.kind === 'thumb') continue // 缩略图已是小图
+    const size = a.blob instanceof Blob ? a.blob.size : (a.blob as unknown as ArrayBuffer).byteLength
+    const dims = { width: a.width, height: a.height }
+    if (!shouldCompress(dims, size, opts)) continue
+    ids.push(a.id)
+    estimatedSavings += Math.max(0, size - estimateCompressedBytes(dims, size, opts))
+  }
+  return { ids, estimatedSavings }
+}
+
+/** 批量压缩：生成新的衍生图并改写全部引用；keepOriginal=false 时删除旧资产（删除前再次核对引用）。
+ *  任一失败保留原资产并计入失败清单，绝不静默。 */
+export async function compressBatch(
+  ids: string[],
+  opts: CompressOptions,
+  hooks: {
+    compress?: CompressFn
+    onProgress?: (p: CompressProgress) => void
+  } = {},
+): Promise<CompressSummary> {
+  const compress = hooks.compress ?? defaultCompress
+  const summary: CompressSummary = { total: ids.length, success: 0, skipped: 0, failed: 0, savedBytes: 0, failures: [] }
+  const removedOld: string[] = []
+  let done = 0
+
+  for (const id of ids) {
+    try {
+      const asset = await assetRepo.get(id)
+      if (!asset) throw new Error('资产不存在（可能已被删除）')
+      const oldSize = asset.blob instanceof Blob ? asset.blob.size : (asset.blob as unknown as ArrayBuffer).byteLength
+      const out = await compress({ blob: asset.blob, width: asset.width, height: asset.height }, opts)
+      const newSize = out.blob.size
+      if (newSize >= oldSize) {
+        summary.skipped += 1 // 新图不比原图小，保留原图
+      } else {
+        const newAsset = {
+          id: `cmp-${id.slice(0, 8)}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          blob: out.blob,
+          width: out.width,
+          height: out.height,
+          mime: out.mime,
+          kind: asset.kind,
+          createdAt: new Date().toISOString(),
+        }
+        await assetRepo.put(newAsset)
+        await retargetAssetReferences(id, newAsset.id)
+        summary.success += 1
+        summary.savedBytes += oldSize - newSize
+        if (!opts.keepOriginal) removedOld.push(id)
+      }
+    } catch (e) {
+      summary.failed += 1
+      summary.failures.push({ id, error: e instanceof Error ? e.message : String(e) })
+    }
+    done += 1
+    hooks.onProgress?.({ done, total: ids.length })
+  }
+
+  // keepOriginal=false：压缩完成后统一清理旧资产（删除前再次核对引用，防止误删仍被引用的图）
+  if (removedOld.length > 0) await deleteOrphans(removedOld)
+  return summary
+}
+
+/** IndexedDB 错误分类 → 用户可理解的提示 */
+export function describeStorageError(e: unknown): string {
+  const err = e as { name?: string; code?: number; message?: string }
+  if (err?.name === 'QuotaExceededError' || err?.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err?.code === 22) {
+    return '浏览器存储空间不足（配额已满）。建议先导出备份，再清理未引用资源或删除部分旧题。原有数据未受影响。'
+  }
+  if (err?.name === 'TransactionInactiveError' || err?.name === 'InvalidStateError') {
+    return '数据库事务未能完成，请重试一次。'
+  }
+  if (err?.name === 'DataCloneError') {
+    return '数据格式无法写入存储。'
+  }
+  return err?.message || '存储操作失败，请重试。'
+}

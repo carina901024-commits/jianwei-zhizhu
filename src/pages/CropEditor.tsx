@@ -62,6 +62,9 @@ export function CropEditor() {
   const baseBlobRef = useRef<Blob | null>(null) // source=原图；reedit=原题底图资产
   const cropBlobRef = useRef<Blob | null>(null) // 当前题未加工的裁剪图（original / 对照）
   const [cropUrl, setCropUrl] = useState<string | null>(null) // 原图对照
+
+  // 离开页面释放对照图 Blob URL，避免内存泄漏
+  useEffect(() => () => { if (cropUrl) URL.revokeObjectURL(cropUrl) }, [cropUrl])
   const composedRef = useRef<HTMLCanvasElement | null>(null)
   const curStrokeRef = useRef<Stroke | null>(null)
   const displayRef = useRef<HTMLCanvasElement>(null)

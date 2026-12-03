@@ -241,3 +241,72 @@ export function createURLPool() {
     },
   }
 }
+
+// ===== 图片体积管理 =====
+
+export interface CompressOptions {
+  maxSide: number // 长边最大尺寸
+  quality: number // 输出质量 0~1
+  keepOriginal: boolean // 压缩后是否保留压缩前的旧资产（保留则可恢复）
+}
+
+/** 判定一张图是否值得压缩（纯函数，可测）：
+ *  - 小于 30KB 的图收益太小，跳过
+ *  - 长边超过 maxSide 需缩放；或体积可观（>60KB）时可由质量重编码获益
+ *  - 永不放大 */
+export function shouldCompress(
+  dims: { width: number; height: number },
+  bytes: number,
+  opts: { maxSide: number },
+): boolean {
+  if (bytes < 30 * 1024) return false
+  const longest = Math.max(dims.width, dims.height)
+  return longest > opts.maxSide || bytes > 60 * 1024
+}
+
+/** 估算压缩后字节数（粗略估算值，仅用于展示，非精确值）：
+ *  尺寸缩放按像素数平方比，质量按相对基准 0.85 的比例折算 */
+export function estimateCompressedBytes(
+  dims: { width: number; height: number },
+  bytes: number,
+  opts: { maxSide: number; quality: number },
+): number {
+  const longest = Math.max(dims.width, dims.height)
+  const sizeFactor = Math.min(1, (opts.maxSide / longest) ** 2)
+  const qualityFactor = Math.min(1, opts.quality / 0.85)
+  return Math.max(0, Math.round(bytes * sizeFactor * qualityFactor))
+}
+
+function canvasToBlobMime(canvas: HTMLCanvasElement, mime: string, quality: number): Promise<Blob | null> {
+  return new Promise((resolve) => canvas.toBlob((b) => resolve(b), mime, quality))
+}
+
+/** 压缩单个资产 Blob：长边缩放到 maxSide，优先 WebP（浏览器不支持编码时回退 JPEG）。
+ *  返回新 Blob 与尺寸；失败抛错，由调用方保留原资产。 */
+export async function compressAssetBlob(
+  blob: Blob,
+  opts: { maxSide: number; quality: number },
+): Promise<{ blob: Blob; width: number; height: number; mime: string }> {
+  const drawable = await loadDrawable(blob)
+  const { width, height } = drawableSize(drawable)
+  const scale = Math.min(1, opts.maxSide / Math.max(width, height))
+  const w = Math.max(1, Math.round(width * scale))
+  const h = Math.max(1, Math.round(height * scale))
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('浏览器 Canvas 不可用')
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(drawable, 0, 0, w, h)
+  if (drawable instanceof ImageBitmap) drawable.close()
+
+  let mime = 'image/webp'
+  let out = await canvasToBlobMime(canvas, mime, opts.quality)
+  if (!out || out.type !== 'image/webp') {
+    mime = 'image/jpeg'
+    out = await canvasToBlobMime(canvas, mime, opts.quality)
+  }
+  if (!out) throw new Error('浏览器图片编码失败')
+  return { blob: out, width: w, height: h, mime }
+}

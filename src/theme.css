@@ -779,6 +779,61 @@ img { display: block; }
 .diag-item summary b { color: var(--accent-strong); }
 .diag-item .diag-list { margin-top: 6px; }
 
+/* ===== 存储管理面板 ===== */
+.storage-panel { display: flex; flex-direction: column; gap: 12px; margin-bottom: 8px; }
+.storage-card {
+  border: 1px solid var(--rule); border-radius: var(--radius-sm);
+  padding: 12px; background: var(--bg);
+}
+.storage-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.storage-head b { font-size: 14px; }
+.storage-rows { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.storage-row {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+  font-size: 13px; color: var(--ink-soft);
+}
+.storage-row b { flex-shrink: 0; color: var(--ink); white-space: nowrap; }
+.storage-row.app-exact { border-top: 1px dashed var(--rule); padding-top: 8px; }
+.storage-row.app-exact span { color: var(--accent-strong); }
+.kind-details { margin-top: 4px; }
+.kind-details summary { cursor: pointer; }
+.persist-row { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+
+.compress-presets { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.preset-btn {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  border: 1.5px solid var(--rule); border-radius: var(--radius-sm);
+  padding: 8px 12px; background: var(--bg2); text-align: left;
+  font-size: 13px;
+}
+.preset-btn.active { border-color: var(--accent); background: var(--accent-soft); }
+.preset-btn b { color: var(--accent-strong); }
+.preset-btn.active b { color: var(--accent); }
+
+.compress-estimate {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  font-size: 13px; color: var(--ink-soft);
+  background: var(--accent-soft); border-radius: var(--radius-sm);
+  padding: 8px 10px; margin: 8px 0;
+}
+.compress-progress {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13px; margin: 6px 0; flex-wrap: wrap;
+}
+.compress-progress .review-progress-bar { flex: 1; min-width: 100px; }
+.compress-summary {
+  display: flex; flex-direction: column; gap: 3px;
+  background: var(--accent-soft); border-radius: var(--radius-sm);
+  padding: 10px 12px; font-size: 13px; color: var(--accent-strong);
+  margin-top: 8px;
+}
+.storage-error {
+  background: #fef3c7; color: #92400e; border-radius: var(--radius-sm);
+  padding: 8px 10px; font-size: 13px;
+}
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
 /* ===== 指南页 ===== */
 .guide-steps { margin: 8px 0 0; padding-left: 20px; font-size: 14px; color: var(--ink-soft); }
 .guide-steps li { margin: 6px 0; }

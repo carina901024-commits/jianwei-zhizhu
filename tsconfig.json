@@ -16,5 +16,5 @@
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "vite.config.ts", "vite.offline.config.ts"]
+  "include": ["src", "tests", "vite.config.ts", "vite.offline.config.ts"]
 }
