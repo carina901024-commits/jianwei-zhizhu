@@ -9,7 +9,7 @@ import { describeStorageError } from '../services/storage'
 import type { CompressOptions } from '../services/image'
 
 // ===== 设置 > 数据管理：存储占用估算 + 图片体积管理 =====
-// 文案区分：浏览器估算值（站点总用量，非仅本应用） vs 本应用 assets 精确统计
+// 数值口径区分：浏览器估算值（站点总用量，非仅本应用） vs 本应用 assets 精确统计
 
 interface Preset {
   name: string
@@ -19,7 +19,7 @@ interface Preset {
 }
 
 const PRESETS: Preset[] = [
-  { name: '标准（推荐）', maxSide: 1600, quality: 0.75, desc: '题目文字清晰，体积明显减小' },
+  { name: '标准', maxSide: 1600, quality: 0.75, desc: '题目文字清晰，体积明显减小（推荐）' },
   { name: '高清', maxSide: 2000, quality: 0.82, desc: '接近当前画质，节省有限' },
   { name: '省空间', maxSide: 1200, quality: 0.6, desc: '体积最小，屏幕查看够用，打印略降' },
 ]
@@ -33,7 +33,6 @@ export function StoragePanel() {
   const [orphans, setOrphans] = useState<{ id: string; bytes: number; kind: string }[] | null>(null)
   const [cleaning, setCleaning] = useState(false)
 
-  // 压缩设置
   const [presetIdx, setPresetIdx] = useState(0)
   const [keepOriginal, setKeepOriginal] = useState(true)
   const [candidate, setCandidate] = useState<{ ids: string[]; estimatedSavings: number } | null>(null)
@@ -50,7 +49,7 @@ export function StoragePanel() {
       setEst(await estimateStorage())
       setAssetStats(await sumAssets())
       setOrphans(await findOrphanAssets())
-      setCandidate(null) // 参数或数据变化后需重算
+      setCandidate(null)
     } catch (e) {
       setError(describeStorageError(e))
     } finally {
@@ -58,10 +57,8 @@ export function StoragePanel() {
     }
   }, [])
 
-  // 页面打开时加载一次
   useEffect(() => { refresh(); isPersistent().then(setPersistent) }, [refresh])
 
-  // 压缩候选与预计可释放空间（估算值）——数据或参数变化时重算
   useEffect(() => {
     let alive = true
     compressCandidates({ maxSide: preset.maxSide, quality: preset.quality })
@@ -76,8 +73,8 @@ export function StoragePanel() {
     setPersistMsg(
       r.supported
         ? r.granted
-          ? '浏览器已批准：本站数据将被标记为「持久化」，降低被浏览器自动清理的风险。这仍不是备份，也不能阻止您手动清除数据。'
-          : '浏览器未批准持久化（可能因为站点权限或浏览模式）。数据仍按当前方式保存，建议定期导出备份。'
+          ? '浏览器已批准：降低本站数据被自动清理的风险。这仍不是备份，也不能阻止您手动清除数据。'
+          : '浏览器未批准（可能因为站点权限或浏览模式）。建议定期导出备份。'
         : '当前浏览器不支持该能力。',
     )
   }
@@ -100,7 +97,7 @@ export function StoragePanel() {
       setError(describeStorageError(e))
     } finally {
       setCompressing(null)
-      refresh() // 压缩完成刷新统计
+      refresh()
     }
   }
 
@@ -124,35 +121,47 @@ export function StoragePanel() {
 
   return (
     <div className="storage-panel">
-      {/* 存储占用估算 */}
+      {/* 存储占用 */}
       <div className="storage-card">
         <div className="storage-head">
           <b>存储占用</b>
           <button className="btn-ghost small" onClick={refresh} disabled={estLoading} aria-label="刷新存储占用估算">
-            {estLoading ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} 刷新估算
+            {estLoading ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} 刷新
           </button>
         </div>
 
         {estLoading && !est ? (
           <p className="muted small" role="status">正在读取存储信息…</p>
         ) : est?.supported ? (
-          <div className="storage-rows">
-            <div className="storage-row">
-              <span>浏览器站点总用量（估算值，含同源缓存等其他数据，非仅本应用）</span>
-              <b>{formatBytes(est.usage ?? 0)}</b>
+          <>
+            <div className="metric">
+              <div className="metric-info">
+                <b>站点总用量</b>
+                <span>浏览器估算 · 含同源缓存等，非仅本应用</span>
+              </div>
+              <b className="metric-val">{formatBytes(est.usage ?? 0)}</b>
             </div>
-            <div className="storage-row">
-              <span>浏览器配额（估算值，浏览器动态调整，非保证值）</span>
-              <b>{formatBytes(est.quota ?? 0)}</b>
+            <div className="metric">
+              <div className="metric-info">
+                <b>浏览器配额</b>
+                <span>浏览器估算 · 动态调整，非保证值</span>
+              </div>
+              <b className="metric-val">{formatBytes(est.quota ?? 0)}</b>
             </div>
-            <div className="storage-row">
-              <span>占用百分比（基于以上两个估算值）</span>
-              <b>{percent}%</b>
+            <div className="metric">
+              <div className="metric-info">
+                <b>占用比例</b>
+                <span>基于以上两个估算值</span>
+              </div>
+              <b className="metric-val">{percent}%</b>
             </div>
             <div className="mastery-bar"><div style={{ width: `${percent}%` }} /></div>
-            <div className="storage-row app-exact">
-              <span>本应用图片精确统计（assets 逐个求和，精确值）</span>
-              <b>{assetStats ? `${assetStats.count} 张 · ${formatBytes(assetStats.bytes)}` : '统计中…'}</b>
+            <div className="metric">
+              <div className="metric-info">
+                <b>本应用图片</b>
+                <span>assets 逐个求和 · 精确值</span>
+              </div>
+              <b className="metric-val">{assetStats ? `${assetStats.count} 张 · ${formatBytes(assetStats.bytes)}` : '统计中…'}</b>
             </div>
             {assetStats && assetStats.byKind.length > 0 && (
               <details className="kind-details">
@@ -167,7 +176,8 @@ export function StoragePanel() {
                 </div>
               </details>
             )}
-          </div>
+            <p className="storage-footnote">标注「估算」的数值由浏览器提供，非保证值；本应用图片为精确统计。</p>
+          </>
         ) : (
           <p className="muted small" role="status">
             {est?.reason ?? '存储信息暂不可用'}。图片精确统计仍可用：{assetStats ? `${assetStats.count} 张 · ${formatBytes(assetStats.bytes)}` : '统计中…'}
@@ -176,7 +186,7 @@ export function StoragePanel() {
 
         <div className="persist-row">
           <button className="btn-ghost small" onClick={onRequestPersist} aria-label="申请持久化存储保护">
-            <ShieldCheck size={14} /> 申请减少浏览器自动清理风险
+            <ShieldCheck size={14} /> 申请减少自动清理风险
           </button>
           {persistent !== null && <span className="muted small">{persistent ? '当前为持久化存储 ✓' : '当前为普通存储'}</span>}
           {persistMsg && <p className="muted small" role="status">{persistMsg}</p>}
@@ -194,13 +204,10 @@ export function StoragePanel() {
             aria-label="清理未被引用的图片资源"
           >
             {cleaning ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
-            清理未引用资源{orphans && orphans.length > 0 ? `（${orphans.length} 张 · ${formatBytes(orphanBytes)}）` : ''}
+            清理未引用{orphans && orphans.length > 0 ? `（${orphans.length} 张）` : ''}
           </button>
         </div>
-        <p className="muted small">
-          压缩会生成新的衍生图并自动更新题目、练习卷快照、复习页的全部引用；不会修改已有原图内容。
-          {orphans && orphans.length > 0 && ` 检测到 ${orphans.length} 张未被引用的旧图（多为历史版本），可安全清理。`}
-        </p>
+        <p className="muted small">压缩生成新的衍生图并自动更新题目、练习卷快照、复习页的全部引用；不修改已有原图。</p>
 
         <div className="compress-presets" role="radiogroup" aria-label="压缩预设">
           {PRESETS.map((p, i) => (
@@ -211,21 +218,21 @@ export function StoragePanel() {
               aria-pressed={presetIdx === i}
             >
               <b>{p.name}</b>
-              <span>长边 ≤ {p.maxSide}px · 质量 {Math.round(p.quality * 100)}%</span>
-              <span className="muted small">{p.desc}</span>
+              <span>{p.maxSide}px · {Math.round(p.quality * 100)}%</span>
             </button>
           ))}
         </div>
+        <p className="muted small preset-desc">{preset.desc}（长边 ≤ {preset.maxSide}px，质量 {Math.round(preset.quality * 100)}%）</p>
 
         <label className="switch-row">
           <input type="checkbox" checked={keepOriginal} onChange={(e) => setKeepOriginal(e.target.checked)} />
-          保留压缩前的旧图（可随时恢复；关闭可多省空间，但旧画质无法恢复）
+          保留压缩前旧图（可恢复；关闭则旧画质无法恢复）
         </label>
 
         <div className="compress-estimate">
           <Images size={14} />
           {candidate
-            ? <>预计处理 <b>{candidate.ids.length}</b> 张，预计可释放约 <b>{formatBytes(candidate.estimatedSavings)}</b>（<u>估算值</u>，实际取决于图片内容）</>
+            ? <>预计处理 <b>{candidate.ids.length}</b> 张，预计释放约 <b>{formatBytes(candidate.estimatedSavings)}</b>（估算值）</>
             : <>正在统计可压缩图片…</>}
         </div>
 
@@ -244,8 +251,8 @@ export function StoragePanel() {
         {summary && (
           <div className="compress-summary" role="status" aria-live="polite">
             <b>压缩完成</b>
-            <span>成功 {summary.success} 张 · 跳过 {summary.skipped} 张（已足够小）· 失败 {summary.failed} 张</span>
-            <span>释放空间约 {formatBytes(summary.savedBytes)}（按压缩前后实际字节差精确计算）</span>
+            <span>成功 {summary.success} 张 · 跳过 {summary.skipped} 张 · 失败 {summary.failed} 张</span>
+            <span>释放空间约 {formatBytes(summary.savedBytes)}（按实际字节差计算）</span>
             {summary.failures.length > 0 && (
               <ul className="muted small">
                 {summary.failures.slice(0, 5).map((f) => <li key={f.id}>失败原因：{f.error}（原图已保留）</li>)}

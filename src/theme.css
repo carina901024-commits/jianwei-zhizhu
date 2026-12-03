@@ -831,16 +831,33 @@ img { display: block; }
 .kind-details summary { cursor: pointer; }
 .persist-row { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
 
-.compress-presets { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+/* 指标行：标签+说明在上，数值右侧对齐 */
+.metric {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 9px 0; border-bottom: 1px dashed var(--rule);
+}
+.metric:last-of-type { border-bottom: none; }
+.metric-info { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.metric-info b { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.metric-info span {
+  font-size: 11px; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.metric-val { font-weight: 700; color: var(--ink); white-space: nowrap; flex-shrink: 0; font-size: 15px; }
+.storage-footnote { font-size: 11px; color: var(--muted); margin: 8px 0 0; }
+
+/* 压缩预设：紧凑三列 */
+.compress-presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0 4px; }
 .preset-btn {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
   border: 1.5px solid var(--rule); border-radius: var(--radius-sm);
-  padding: 8px 12px; background: var(--bg2); text-align: left;
-  font-size: 13px;
+  padding: 9px 4px; background: var(--bg2); text-align: center;
 }
 .preset-btn.active { border-color: var(--accent); background: var(--accent-soft); }
-.preset-btn b { color: var(--accent-strong); }
+.preset-btn b { color: var(--accent-strong); font-size: 13px; }
 .preset-btn.active b { color: var(--accent); }
+.preset-btn span { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.preset-desc { margin: 2px 0 6px; }
 
 .compress-estimate {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
