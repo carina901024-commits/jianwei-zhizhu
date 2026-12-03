@@ -835,7 +835,7 @@ export function CropEditor() {
   return (
     <div className="crop-page">
       <div className="crop-toolbar">
-        <span className="muted small">
+        <span className="crop-tip muted small">
           <ScanLine size={13} /> 在题目上拖拽画框 → 选中后下方直接加工，逐题或全部保存
         </span>
         <button className="btn-ghost" onClick={() => navigate('/capture')}><Maximize2 size={15} /> 重新选图</button>
