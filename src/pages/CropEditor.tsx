@@ -196,7 +196,7 @@ export function CropEditor() {
               errorReasonId: s.errorReasonId,
               questionDate: s.questionDate,
               status: 'pending',
-              title: worksRef.current[i]?.title?.trim() || `${subjects.find((x) => x.id === sid)?.name ?? ''}错题 ${date}-${i + 1}`,
+              title: worksRef.current[i]?.title?.trim() || `${subjects.find((x) => x.id === sid)?.name ?? ''}错题 ${dayjs().format('MMDD-HHmm')}`,
               createdAt: new Date().toISOString(),
             }
             await draftRepo.put(d)
@@ -465,15 +465,16 @@ export function CropEditor() {
     if (selectedRef.current === idx) prevGeomRef.current = ''
   }
 
-  function autoTitle(n: number): string {
-    return `${subject?.name ?? ''}错题 ${dayjs(questionDate).format('MMDD')}-${n}`
+  /** 自动标题：学科 + 保存时刻（分钟级），不同时间保存天然可区分 */
+  function autoTitle(): string {
+    return `${subject?.name ?? ''}错题 ${dayjs().format('MMDD-HHmm')}`
   }
 
-  /** 标题兜底：用户未填时自动生成「学科错题 MMDD-序号」 */
+  /** 标题兜底：用户未填时自动生成「学科错题 MMDD-HHmm」 */
   function effectiveTitle(i: number): string {
     const t = worksRef.current[i]?.title?.trim()
     if (t) return t
-    return `${subject?.name ?? ''}错题 ${dayjs(setRef.current.questionDate).format('MMDD')}-${i + 1}`
+    return `${autoTitle()}-${i + 1}`
   }
 
   function applyHandle(b: Box, h: Handle, dx: number, dy: number) {
@@ -611,11 +612,15 @@ export function CropEditor() {
     try {
       const s = setRef.current
       const now0 = new Date().toISOString()
+      const usedTitles = new Set<string>()
       for (let i = 0; i < boxes.length; i++) {
         setSelected(i)
         await rebuildForSelection(i)
         const { processedAssetId, answerErased } = await bakeCurrentAssetsAt(i)
         const work = worksRef.current[i]
+        let title = effectiveTitle(i)
+        while (usedTitles.has(title)) title = `${title}.${usedTitles.size}` // 同分钟批量保存时去重
+        usedTitles.add(title)
         let originalAssetId: ID | undefined
         if (cropBlobRef.current) {
           const drawable = await loadDrawable(cropBlobRef.current)
@@ -636,7 +641,7 @@ export function CropEditor() {
           gradeId: s.gradeId,
           questionTypeId: s.questionTypeId,
           errorReasonId: s.errorReasonId,
-          title: effectiveTitle(i),
+          title,
           questionDate: s.questionDate,
           status: 'learning',
           correctCount: 0,
@@ -731,13 +736,13 @@ export function CropEditor() {
         <Eye size={18} /> 原图
       </button>
       <button className="tool-btn" onClick={() => updateSelWork({ edit: undoStroke(selWork.edit) })} disabled={selWork.edit.strokeIndex <= 0} title="撤销">
-        <Undo2 size={18} />
+        <Undo2 size={18} /> 撤销
       </button>
       <button className="tool-btn" onClick={() => updateSelWork({ edit: redoStroke(selWork.edit) })} disabled={selWork.edit.strokeIndex >= selWork.edit.strokes.length} title="重做">
-        <Redo2 size={18} />
+        <Redo2 size={18} /> 重做
       </button>
       <button className="tool-btn" onClick={() => updateSelWork({ edit: { ...selWork.edit, rotate: ((selWork.edit.rotate + 90) % 360) as EditState['rotate'] } })} title="旋转 90°">
-        <RotateCw size={18} />
+        <RotateCw size={18} /> 旋转
       </button>
       <button className={`tool-btn${selWork.edit.whiten ? ' active' : ''}`} onClick={() => updateSelWork({ edit: { ...selWork.edit, whiten: !selWork.edit.whiten } })} title="纸张变白">
         <Droplets size={18} /> {selWork.edit.whiten ? '原色' : '变白'}

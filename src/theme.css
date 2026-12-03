@@ -370,20 +370,26 @@ img { display: block; }
   width: 100%; height: 100%; object-fit: contain;
   background: #2a3430;
 }
+/* 加工工具栏：移动端整齐网格（5 列按钮 + 滑杆整行 + OCR 整行） */
 .editor-tools {
-  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px;
   background: var(--bg2); border: 1px solid var(--rule);
-  border-radius: var(--radius-sm); padding: 8px; margin-top: 10px;
+  border-radius: var(--radius-sm); padding: 10px; margin-top: 10px;
 }
 .tool-btn {
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 8px 10px; border-radius: var(--radius-sm);
-  font-size: 13px; color: var(--ink-soft);
-  border: 1px solid var(--rule);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  padding: 9px 4px; border-radius: var(--radius-sm);
+  font-size: 12px; color: var(--ink-soft);
+  border: 1px solid var(--rule); background: var(--bg2);
+  white-space: nowrap;
 }
 .tool-btn.active { background: var(--accent-soft); color: var(--accent-strong); border-color: var(--accent); }
 .tool-btn:disabled { opacity: .4; }
-.brush-slider { display: flex; align-items: center; gap: 8px; margin-left: auto; color: var(--muted); }
+.brush-slider {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; color: var(--muted);
+}
+.brush-slider input[type="range"] { flex: 1; min-width: 0; }
+.ocr-btn { grid-column: 1 / -1; justify-content: center; padding: 10px; }
 .editor-form {
   background: var(--bg2); border: 1px solid var(--rule);
   border-radius: var(--radius); padding: 12px; margin-top: 10px;
@@ -538,12 +544,22 @@ img { display: block; }
 /* ===== A4 预览与打印 ===== */
 .preview-page { padding: 0; }
 .preview-toolbar {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
   max-width: 860px; margin: 0 auto;
-  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
-  position: sticky; top: var(--top-h); z-index: 15;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+  position: sticky; top: 0; z-index: 15;
   background: rgba(246, 249, 247, .95);
   border-bottom: 1px solid var(--rule);
+}
+.preview-toolbar .btn-ghost,
+.preview-toolbar .btn-primary { white-space: nowrap; flex-shrink: 0; padding: 7px 10px; }
+.preview-toolbar .muted.small {
+  flex: 1; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+@media (max-width: 460px) {
+  .preview-toolbar .muted.small { display: none; }
+  .preview-toolbar { justify-content: space-between; }
 }
 .page.full-height .preview-toolbar { top: 0; }
 

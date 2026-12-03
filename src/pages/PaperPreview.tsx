@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Printer, ArrowLeft } from 'lucide-react'
 import { paperRepo } from '../db/repo'
 import { AssetImage } from '../components/AssetImage'
@@ -8,12 +8,19 @@ import type { Paper } from '../types'
 // ===== 练习卷预览：A4 纵向 / 打印 / 另存 PDF =====
 // R14：A4 纵向，左右 10mm，单栏；答题空白按 mm 计
 // 屏幕上按视口宽度等比缩放卷面以适应手机/iPad/PC；打印时还原真实 A4 尺寸
+// 主屏幕独立模式（iOS PWA）不支持 window.print()：自动转浏览器打开并自动唤起打印
 
 const A4_WIDTH_PX = 794 // 210mm ≈ 794px @96dpi
+
+function isStandaloneMode(): boolean {
+  return window.matchMedia?.('(display-mode: standalone)').matches
+    || (navigator as Navigator & { standalone?: boolean }).standalone === true
+}
 
 export function PaperPreview() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const [sp] = useSearchParams()
   const [paper, setPaper] = useState<Paper | null>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const sheetRef = useRef<HTMLDivElement>(null)
@@ -27,6 +34,27 @@ export function PaperPreview() {
       setPaper(p)
     })
   }, [id, navigate])
+
+  /** 打印入口：独立模式转浏览器（携带 print=1 参数自动唤起打印） */
+  const handlePrint = useCallback(() => {
+    if (isStandaloneMode()) {
+      const u = new URL(window.location.href)
+      u.searchParams.set('print', '1')
+      const win = window.open(u.toString(), '_blank')
+      if (win) alert('已在浏览器中打开本页，请在新标签页完成打印 / 另存 PDF')
+      else window.location.href = u.toString()
+      return
+    }
+    window.print()
+  }, [])
+
+  // 从独立模式转跳过来（print=1）时，页面渲染完成后自动唤起打印对话框
+  useEffect(() => {
+    if (sp.get('print') === '1' && !isStandaloneMode() && paper) {
+      const t = setTimeout(() => { try { window.print() } catch { /* 忽略 */ } }, 800)
+      return () => clearTimeout(t)
+    }
+  }, [sp, paper])
 
   /** 卷面等比缩放：容器宽 / A4 实宽（不超过 1，不放大） */
   const fitScale = useCallback(() => {
@@ -76,7 +104,7 @@ export function PaperPreview() {
       <div className="preview-toolbar no-print">
         <button className="btn-ghost" onClick={() => history.back()}><ArrowLeft size={15} /> 返回</button>
         <span className="muted small">历史卷已自动保存（快照固化，源题删除不影响）</span>
-        <button className="btn-primary" onClick={() => window.print()}><Printer size={16} /> 打印 / 另存 PDF</button>
+        <button className="btn-primary" onClick={handlePrint}><Printer size={16} /> 打印 / 另存 PDF</button>
       </div>
 
       <div className="a4-scale-wrap" ref={wrapRef} style={{ height: wrapHeight }}>
