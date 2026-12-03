@@ -5,6 +5,7 @@ import { questionRepo } from '../db/repo'
 import { buildPaper, pickRandom } from '../services/paper'
 import { useAppStore } from '../store/appStore'
 import { AssetImage } from '../components/AssetImage'
+import { appAlert } from '../components/Dialogs'
 import type { ID, PaperFilters, Question } from '../types'
 
 // ===== 制作练习卷：筛选 / 随机手动选题 / 排版参数 / 预览 =====
@@ -59,7 +60,7 @@ export function PapersNew() {
 
   async function makePaper() {
     if (!user || !settings) return
-    if (pool.length === 0) { alert('题库为空，先去收题吧'); return }
+    if (pool.length === 0) { appAlert('题库为空，先去收题吧'); return }
     setBusy(true)
     try {
       let ids: ID[]
@@ -68,7 +69,7 @@ export function PapersNew() {
         ids = (await pickRandom(pool, count)).map((q) => q.id)
       } else {
         ids = pool.filter((q) => selectedIds.has(q.id)).map((q) => q.id)
-        if (ids.length === 0) { alert('请勾选至少一道题'); return }
+        if (ids.length === 0) { appAlert('请勾选至少一道题'); return }
       }
       const paper = await buildPaper({
         userId: user.id,

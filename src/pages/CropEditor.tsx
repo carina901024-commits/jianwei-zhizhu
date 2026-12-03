@@ -14,6 +14,7 @@ import type { EditState, Stroke } from '../services/image'
 import { ocrRecognize, ocrStatusLabel } from '../services/ocr'
 import { useAppStore } from '../store/appStore'
 import { VocabChipRow } from '../components/VocabChips'
+import { appAlert } from '../components/Dialogs'
 import type { Box, Draft, ID, Question } from '../types'
 
 // ===== 框选 + 图片加工 一体化页面 =====
@@ -163,7 +164,7 @@ export function CropEditor() {
         if (alive) setReady(true)
       } catch (e) {
         console.error(e)
-        alert('图片加载失败')
+        appAlert('图片加载失败')
         navigate(isReedit ? '/' : '/capture', { replace: true })
       }
     }
@@ -497,7 +498,7 @@ export function CropEditor() {
       const text = await ocrRecognize(composedRef.current, (status, progress) =>
         setOcrProgress(ocrStatusLabel(status, progress)))
       if (!text) {
-        alert('未识别到文字，请确认图片清晰度。几何图形无法识别，请以原图为准。')
+        appAlert('未识别到文字，请确认图片清晰度。几何图形无法识别，请以原图为准。')
       } else {
         updateSelWork({ ocrText: text })
         const curTitle = worksRef.current[selectedRef.current]?.title ?? ''
@@ -508,7 +509,7 @@ export function CropEditor() {
       }
     } catch (e) {
       console.error(e)
-      alert('OCR 识别失败：首次使用需联网下载中英文模型，请检查网络后重试')
+      appAlert('OCR 识别失败：首次使用需联网下载中英文模型，请检查网络后重试')
     } finally {
       setOcrBusy(false)
       setOcrProgress('')
@@ -546,7 +547,7 @@ export function CropEditor() {
   // ===== 保存当前选中的题（source 模式） =====
   async function saveCurrent() {
     if (!user || saving || isReedit || !selBox || !selWork) return
-    if (!subjectId) { alert('学科必选'); return }
+    if (!subjectId) { appAlert('学科必选'); return }
     setSaving(true)
     try {
       const { processedAssetId, answerErased } = await bakeCurrentAssets()
@@ -597,7 +598,7 @@ export function CropEditor() {
       navigate('/')
     } catch (e) {
       console.error(e)
-      alert('保存失败，请重试')
+      appAlert('保存失败，请重试')
     } finally {
       setSaving(false)
     }
@@ -606,8 +607,8 @@ export function CropEditor() {
   // ===== 保存全部框（source 模式） =====
   async function saveAll() {
     if (!user || saving || isReedit) return
-    if (boxes.length === 0) { alert('请先在图上拖拽框选题目'); return }
-    if (!subjectId) { alert('学科必选'); return }
+    if (boxes.length === 0) { appAlert('请先在图上拖拽框选题目'); return }
+    if (!subjectId) { appAlert('学科必选'); return }
     setSaving(true)
     try {
       const s = setRef.current
@@ -663,7 +664,7 @@ export function CropEditor() {
       navigate('/')
     } catch (e) {
       console.error(e)
-      alert('批量保存失败，请重试')
+      appAlert('批量保存失败，请重试')
     } finally {
       setSaving(false)
     }
@@ -699,7 +700,7 @@ export function CropEditor() {
   // ===== 重新加工模式保存：替换主图 =====
   async function saveReedit() {
     if (!user || saving || !isReedit || !selWork) return
-    if (!subjectId) { alert('学科必选'); return }
+    if (!subjectId) { appAlert('学科必选'); return }
     setSaving(true)
     try {
       const { processedAssetId, answerErased } = await bakeCurrentAssets()
@@ -721,7 +722,7 @@ export function CropEditor() {
       navigate(`/questions/${q.id}`)
     } catch (e) {
       console.error(e)
-      alert('保存失败，请重试')
+      appAlert('保存失败，请重试')
     } finally {
       setSaving(false)
     }

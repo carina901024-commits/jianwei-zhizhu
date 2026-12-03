@@ -4,6 +4,7 @@ import { Camera, Search, Trash2, RotateCcw, CheckSquare, X } from 'lucide-react'
 import { questionRepo } from '../db/repo'
 import { useAppStore } from '../store/appStore'
 import { AssetImage } from '../components/AssetImage'
+import { appConfirm } from '../components/Dialogs'
 import type { Question } from '../types'
 
 // ===== 错题本首页：统计 / 筛选 / 搜索 / 列表（单个删除 / 批量删除） / 回收站 =====
@@ -66,7 +67,7 @@ export function Home() {
   }
 
   async function deleteOne(id: string) {
-    if (!confirm('删除后进入回收站，可在「错题本 → 回收站」恢复。确定删除吗？')) return
+    if (!(await appConfirm('删除后进入回收站，可在「错题本 → 回收站」恢复。确定删除吗？'))) return
     await questionRepo.softDelete(id)
     load()
   }
@@ -74,7 +75,7 @@ export function Home() {
   async function batchDelete() {
     const n = selectedIds.size
     if (n === 0) return
-    if (!confirm(`将 ${n} 题移入回收站（可恢复）。确定吗？`)) return
+    if (!(await appConfirm(`将 ${n} 题移入回收站（可恢复）。确定吗？`))) return
     for (const id of selectedIds) await questionRepo.softDelete(id)
     exitSelect()
     load()
@@ -228,7 +229,7 @@ function QuestionCard({ q, onClick, onChanged, showTrash, selectMode, checked, o
         <div className="deleted-actions" onClick={(e) => e.stopPropagation()}>
           <button title="恢复到错题本" aria-label="恢复" onClick={async () => { await questionRepo.restore(q.id); onChanged() }}><RotateCcw size={16} /></button>
           <button title="彻底删除（不可恢复）" aria-label="彻底删除" onClick={async () => {
-            if (confirm('彻底删除后不可恢复（练习卷快照不受影响）。确定吗？')) {
+            if (await appConfirm('彻底删除后不可恢复（练习卷快照不受影响）。确定吗？')) {
               await questionRepo.hardDelete(q.id)
               onChanged()
             }
@@ -240,10 +241,11 @@ function QuestionCard({ q, onClick, onChanged, showTrash, selectMode, checked, o
             className="q-del icon-btn danger"
             aria-label={`删除错题：${q.title}`}
             title="删除（进入回收站）"
-            onClick={(e) => {
+            onClick={async (e) => {
               e.stopPropagation()
-              if (confirm('删除后进入回收站，可在「错题本 → 回收站」恢复。确定删除吗？')) {
-                questionRepo.softDelete(q.id).then(onChanged)
+              if (await appConfirm('删除后进入回收站，可在「错题本 → 回收站」恢复。确定删除吗？')) {
+                await questionRepo.softDelete(q.id)
+                onChanged()
               }
             }}
           ><Trash2 size={16} /></button>

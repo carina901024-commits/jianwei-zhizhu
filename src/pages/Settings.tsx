@@ -7,6 +7,7 @@ import { clearUserData, exportUserData, importUserData } from '../services/backu
 import { vocabRepo, subjectRepo, questionRepo, newId } from '../db/repo'
 import { useAppStore } from '../store/appStore'
 import { StoragePanel } from './StoragePanel'
+import { appAlert, appConfirm } from '../components/Dialogs'
 import type { Subject, VocabKind } from '../types'
 
 // ===== 设置：用户 / 偏好 / 常用命名 / 标签管理（含学科）/ 数据管理 / 使用指南 =====
@@ -33,14 +34,14 @@ export function Settings() {
 
   async function doImport(file: File | undefined) {
     if (!file) return
-    if (!confirm('导入会按 ID 合并数据（同名覆盖），确定继续吗？')) return
+    if (!(await appConfirm('导入会按 ID 合并数据（同名覆盖），确定继续吗？'))) return
     try {
       const json = await file.text()
       const r = await importUserData(json, user!.id)
-      alert(`导入完成：合并 ${r.imported} 道题`)
+      appAlert(`导入完成：合并 ${r.imported} 道题`)
       await store.refresh()
     } catch (e) {
-      alert('导入失败：' + (e as Error).message)
+      appAlert('导入失败：' + (e as Error).message)
     }
   }
 
@@ -72,8 +73,8 @@ export function Settings() {
               {u.id !== user.id && <button className="btn-ghost small" onClick={() => store.switchUser(u.id)}>切换</button>}
               {users.length > 1 && u.id !== user.id && (
                 <button className="icon-btn danger" title="删除用户" onClick={async () => {
-                  if (!confirm(`删除用户「${u.name}」？该用户的全部数据将被清除且不可恢复。`)) return
-                  try { await store.removeUser(u.id) } catch (e) { alert((e as Error).message) }
+                  if (!(await appConfirm(`删除用户「${u.name}」？该用户的全部数据将被清除且不可恢复。`))) return
+                  try { await store.removeUser(u.id) } catch (e) { appAlert((e as Error).message) }
                 }}><Trash2 size={15} /></button>
               )}
             </div>
@@ -141,11 +142,11 @@ export function Settings() {
           <input ref={importRef} type="file" accept="application/json,.json" hidden onChange={(e) => { doImport(e.target.files?.[0]); e.target.value = '' }} />
         </div>
         <button className="btn-ghost danger" onClick={async () => {
-          if (!confirm('即将清空当前用户的全部错题、复习记录与练习卷，此操作不可恢复！确定吗？')) return
-          if (!confirm('再次确认：真的要清空吗？建议先导出备份。')) return
+          if (!(await appConfirm('即将清空当前用户的全部错题、复习记录与练习卷，此操作不可恢复！确定吗？'))) return
+          if (!(await appConfirm('再次确认：真的要清空吗？建议先导出备份。'))) return
           await clearUserData(user.id)
           await store.refresh()
-          alert('已清空')
+          appAlert('已清空')
         }}><Trash2 size={15} /> 清空当前用户数据</button>
         <p className="muted small">所有数据保存在本设备浏览器中，建议定期导出备份</p>
       </div>
@@ -168,7 +169,7 @@ function VocabManager({ kind, label }: { kind: VocabKind; label: string }) {
   async function add() {
     const trimmed = name.trim()
     if (!trimmed) return
-    if (list.some((v) => v.name === trimmed)) { alert('该标签已存在'); return }
+    if (list.some((v) => v.name === trimmed)) { appAlert('该标签已存在'); return }
     await vocabRepo.put({ id: newId(), kind, name: trimmed, order: list.length + 1 })
     setName('')
     await refresh()
@@ -182,7 +183,7 @@ function VocabManager({ kind, label }: { kind: VocabKind; label: string }) {
           <span key={v.id} className="chip static">
             {v.name}
             <button className="chip-del" title={`删除「${v.name}」`} onClick={async () => {
-              if (!confirm(`删除${label}「${v.name}」？相关题目上的该标签将被移除。`)) return
+              if (!(await appConfirm(`删除${label}「${v.name}」？相关题目上的该标签将被移除。`))) return
               await vocabRepo.delete(v.id)
               await refresh()
             }}>×</button>
@@ -209,7 +210,7 @@ function SubjectManager() {
   async function add() {
     const trimmed = name.trim()
     if (!trimmed) return
-    if (subjects.some((s) => s.name === trimmed)) { alert('该学科已存在'); return }
+    if (subjects.some((s) => s.name === trimmed)) { appAlert('该学科已存在'); return }
     await subjectRepo.put({
       id: newId(), name: trimmed, color: COLORS[subjects.length % COLORS.length], builtin: false, order: subjects.length + 1,
     })
@@ -223,10 +224,10 @@ function SubjectManager() {
     const qs = await questionRepo.list(user.id, { subjectId: s.id })
     const catCount = categories.filter((c) => c.subjectId === s.id).length
     if (qs.length > 0 || catCount > 0) {
-      alert(`无法删除：学科「${s.name}」下还有 ${qs.length} 道题、${catCount} 个分类，请先处理`)
+      appAlert(`无法删除：学科「${s.name}」下还有 ${qs.length} 道题、${catCount} 个分类，请先处理`)
       return
     }
-    if (!confirm(`删除学科「${s.name}」？收题页的学科选项将同步更新。`)) return
+    if (!(await appConfirm(`删除学科「${s.name}」？收题页的学科选项将同步更新。`))) return
     await subjectRepo.delete(s.id)
     await refresh()
   }

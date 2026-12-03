@@ -6,6 +6,7 @@ import {
 } from '../services/storage'
 import type { BrowserEstimate, ByteStats, CompressSummary } from '../services/storage'
 import { describeStorageError } from '../services/storage'
+import { appAlert, appConfirm } from '../components/Dialogs'
 import type { CompressOptions } from '../services/image'
 
 // ===== 设置 > 数据管理：存储占用估算 + 图片体积管理 =====
@@ -81,8 +82,8 @@ export function StoragePanel() {
 
   async function onStartCompress() {
     const ids = candidate?.ids ?? []
-    if (ids.length === 0) { alert('当前设置下没有需要压缩的图片'); return }
-    if (!confirm(`将对 ${ids.length} 张图片生成压缩衍生图并更新所有引用。\n${keepOriginal ? '压缩前的旧图会保留（可随时恢复）。' : '注意：旧图将被删除，压缩前的画质无法恢复。'}\n预计可释放空间为估算值。确定开始吗？`)) return
+    if (ids.length === 0) { appAlert('当前设置下没有需要压缩的图片'); return }
+    if (!(await appConfirm(`将对 ${ids.length} 张图片生成压缩衍生图并更新所有引用。\n${keepOriginal ? '压缩前的旧图会保留（可随时恢复）。' : '注意：旧图将被删除，压缩前的画质无法恢复。'}\n预计可释放空间为估算值。确定开始吗？`))) return
     setCompressing({ done: 0, total: ids.length })
     setSummary(null)
     setError('')
@@ -103,13 +104,13 @@ export function StoragePanel() {
 
   async function onCleanOrphans() {
     if (!orphans || orphans.length === 0) return
-    if (!confirm(`将删除 ${orphans.length} 张未被任何题目/草稿/练习卷引用的图片，释放约 ${formatBytes(orphans.reduce((s, o) => s + o.bytes, 0))}。确定吗？`)) return
+    if (!(await appConfirm(`将删除 ${orphans.length} 张未被任何题目/草稿/练习卷引用的图片，释放约 ${formatBytes(orphans.reduce((s, o) => s + o.bytes, 0))}。确定吗？`))) return
     setCleaning(true)
     try {
       const r = await deleteOrphans(orphans.map((o) => o.id))
-      alert(`清理完成：删除 ${r.deleted} 张，跳过 ${r.failed} 张（已被引用，已保护）`)
+      appAlert(`清理完成：删除 ${r.deleted} 张，跳过 ${r.failed} 张（已被引用，已保护）`)
     } catch (e) {
-      alert(describeStorageError(e))
+      appAlert(describeStorageError(e))
     } finally {
       setCleaning(false)
       refresh()

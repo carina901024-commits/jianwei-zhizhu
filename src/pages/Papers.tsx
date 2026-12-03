@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Plus, Printer, Trash2, ChevronRight } from 'lucide-react'
 import { paperRepo } from '../db/repo'
 import { useAppStore } from '../store/appStore'
+import { appConfirm } from '../components/Dialogs'
 import type { Paper } from '../types'
 
 // ===== 练习卷首页：制作练习卷 / 历史练习卷列表 =====
@@ -44,7 +45,7 @@ export function Papers() {
               <Printer size={16} className="muted" />
               <button className="icon-btn danger" title="删除练习卷" onClick={async (e) => {
                 e.stopPropagation()
-                if (confirm('确定删除这份练习卷吗？')) { await paperRepo.delete(p.id); setPapers(await paperRepo.listByUser(user.id)) }
+                if (await appConfirm('确定删除这份练习卷吗？')) { await paperRepo.delete(p.id); setPapers(await paperRepo.listByUser(user.id)) }
               }}><Trash2 size={16} /></button>
               <ChevronRight size={16} className="muted" />
             </div>

@@ -4,6 +4,7 @@ import { Camera, ImageUp, Trash2, PencilLine } from 'lucide-react'
 import { assetRepo, draftRepo, newId } from '../db/repo'
 import { fileToSourceAsset } from '../services/image'
 import { useAppStore } from '../store/appStore'
+import { appAlert } from '../components/Dialogs'
 import type { Draft } from '../types'
 
 // ===== 收题页：拍照 / 相册 / 采集说明 / 最近草稿 =====
@@ -44,7 +45,7 @@ export function Capture() {
       navigate(`/crop?asset=${asset.id}`)
     } catch (e) {
       const detail = e instanceof Error ? e.message : String(e)
-      alert(`图片读取失败，请换一张试试\n（原因：${detail}）`)
+      appAlert(`图片读取失败，请换一张试试\n（原因：${detail}）`)
       console.error(e)
     } finally {
       setBusy(false)

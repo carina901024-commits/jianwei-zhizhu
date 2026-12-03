@@ -924,6 +924,26 @@ img { display: block; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* ===== 应用内对话框（替代原生 confirm/alert，PWA 可用） ===== */
+.app-dialog-mask {
+  position: fixed; inset: 0; z-index: 9999;
+  background: rgba(0, 0, 0, .45);
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px;
+}
+.app-dialog {
+  background: var(--bg2); border-radius: var(--radius);
+  padding: 18px; max-width: 340px; width: 100%;
+  box-shadow: 0 8px 40px rgba(0, 0, 0, .2);
+}
+.app-dialog-msg {
+  margin: 0 0 16px; font-size: 14px; color: var(--ink);
+  white-space: pre-wrap; word-break: break-word; line-height: 1.7;
+}
+.app-dialog-btns { display: flex; justify-content: flex-end; gap: 10px; }
+.app-dialog-btns .btn-ghost,
+.app-dialog-btns .btn-primary { min-width: 84px; justify-content: center; }
+
 /* ===== 指南页 ===== */
 .guide-steps { margin: 8px 0 0; padding-left: 20px; font-size: 14px; color: var(--ink-soft); }
 .guide-steps li { margin: 6px 0; }

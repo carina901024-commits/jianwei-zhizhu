@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Printer, ArrowLeft } from 'lucide-react'
 import { paperRepo } from '../db/repo'
 import { AssetImage } from '../components/AssetImage'
+import { appAlert } from '../components/Dialogs'
 import type { Paper } from '../types'
 
 // ===== 练习卷预览：A4 纵向 / 打印 / 另存 PDF =====
@@ -44,7 +45,7 @@ export function PaperPreview() {
       return
     }
     const el = document.querySelector('.print-a4 .a4-sheet') as HTMLElement | null
-    if (!el) { alert('卷面尚未渲染完成，请稍候重试'); return }
+    if (!el) { appAlert('卷面尚未渲染完成，请稍候重试'); return }
     setPdfBusy(true)
     try {
       const { generatePaperPdf } = await import('../services/pdf')
@@ -69,7 +70,7 @@ export function PaperPreview() {
       }
     } catch (e) {
       if ((e as Error)?.name !== 'AbortError') {
-        alert('PDF 生成失败：' + (e instanceof Error ? e.message : String(e)) + '\n可改用 Safari 浏览器打开本页后使用「打印 / 另存 PDF」。')
+        appAlert('PDF 生成失败：' + (e instanceof Error ? e.message : String(e)) + '\n可改用 Safari 浏览器打开本页后使用「打印 / 另存 PDF」。')
       }
     } finally {
       setPdfBusy(false)

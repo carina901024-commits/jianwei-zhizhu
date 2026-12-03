@@ -5,6 +5,7 @@ import { questionRepo, reviewRepo, paperRepo, today } from '../db/repo'
 import { useAppStore } from '../store/appStore'
 import { BarsWithMA, RateLine, Heatmap, AreaTrend } from '../components/charts'
 import type { DayPoint } from '../components/charts'
+import { appAlert } from '../components/Dialogs'
 import type { Paper, Question, Review } from '../types'
 
 // ===== 学习统计：三层指标 =====
@@ -97,7 +98,7 @@ export function Stats() {
       q.updatedAt = new Date().toISOString()
       await questionRepo.put(q)
     }
-    alert(`已将 ${list.length} 题加入今日复习队列`)
+    appAlert(`已将 ${list.length} 题加入今日复习队列`)
     load()
     void label
   }

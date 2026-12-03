@@ -10,6 +10,7 @@ import { dueLabel } from '../services/review'
 import { useAppStore } from '../store/appStore'
 import { AssetImage } from '../components/AssetImage'
 import { vocabName } from '../components/VocabChips'
+import { appAlert, appConfirm } from '../components/Dialogs'
 import type { Question, Review } from '../types'
 import { MAX_AUX_IMAGES } from '../types'
 
@@ -56,7 +57,7 @@ export function QuestionDetail() {
   async function addAux(file: File | undefined) {
     if (!file || !q) return
     if ((q.auxAssetIds ?? []).length >= MAX_AUX_IMAGES) {
-      alert(`附图最多 ${MAX_AUX_IMAGES} 张`)
+      appAlert(`附图最多 ${MAX_AUX_IMAGES} 张`)
       return
     }
     const asset = await fileToSourceAsset(file)
@@ -84,7 +85,7 @@ export function QuestionDetail() {
     q.updatedAt = new Date().toISOString()
     await questionRepo.put(q)
     setSavingNote(false)
-    alert('笔记已保存')
+    appAlert('笔记已保存')
   }
 
   async function repractice() {
@@ -124,7 +125,7 @@ export function QuestionDetail() {
             <button className="btn-ghost" onClick={repractice}><Dumbbell size={15} /> 重练</button>
           )}
           <button className="btn-ghost danger" onClick={async () => {
-            if (confirm('删除后进入回收站，可在首页恢复。确定删除吗？')) {
+            if (await appConfirm('删除后进入回收站，可在首页恢复。确定删除吗？')) {
               await questionRepo.softDelete(q.id)
               navigate('/')
             }

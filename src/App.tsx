@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAppStore } from './store/appStore'
 import { AppLayout } from './components/AppLayout'
+import { DialogHost } from './components/Dialogs'
 import { Home } from './pages/Home'
 import { Capture } from './pages/Capture'
 import { CropEditor } from './pages/CropEditor'
@@ -32,7 +33,9 @@ export default function App() {
   }
 
   return (
-    <Routes>
+    <>
+      <DialogHost />
+      <Routes>
       <Route element={<AppLayout />}>
         <Route path="/" element={<Home />} />
         <Route path="/capture" element={<Capture />} />
@@ -50,6 +53,7 @@ export default function App() {
         <Route path="/guide" element={<Guide />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
-    </Routes>
+      </Routes>
+    </>
   )
 }
