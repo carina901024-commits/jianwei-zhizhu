@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Printer, ArrowLeft } from 'lucide-react'
 import { paperRepo } from '../db/repo'
@@ -7,11 +7,18 @@ import type { Paper } from '../types'
 
 // ===== 练习卷预览：A4 纵向 / 打印 / 另存 PDF =====
 // R14：A4 纵向，左右 10mm，单栏；答题空白按 mm 计
+// 屏幕上按视口宽度等比缩放卷面以适应手机/iPad/PC；打印时还原真实 A4 尺寸
+
+const A4_WIDTH_PX = 794 // 210mm ≈ 794px @96dpi
 
 export function PaperPreview() {
   const { id } = useParams()
   const navigate = useNavigate()
   const [paper, setPaper] = useState<Paper | null>(null)
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const sheetRef = useRef<HTMLDivElement>(null)
+  const [scale, setScale] = useState(1)
+  const [wrapHeight, setWrapHeight] = useState<number | undefined>(undefined)
 
   useEffect(() => {
     if (!id) return
@@ -20,6 +27,38 @@ export function PaperPreview() {
       setPaper(p)
     })
   }, [id, navigate])
+
+  /** 卷面等比缩放：容器宽 / A4 实宽（不超过 1，不放大） */
+  const fitScale = useCallback(() => {
+    const avail = (wrapRef.current?.clientWidth ?? window.innerWidth) - 16
+    setScale(Math.max(0.3, Math.min(1, avail / A4_WIDTH_PX)))
+  }, [])
+
+  useEffect(() => {
+    fitScale()
+    window.addEventListener('resize', fitScale)
+    window.addEventListener('orientationchange', fitScale)
+    return () => {
+      window.removeEventListener('resize', fitScale)
+      window.removeEventListener('orientationchange', fitScale)
+    }
+  }, [fitScale])
+
+  // 内容（图片加载、题数变化）导致卷面高度变化时，补偿容器高度避免大片空白
+  useEffect(() => {
+    const sheet = sheetRef.current
+    if (!sheet || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => {
+      setWrapHeight(sheet.offsetHeight * scale)
+    })
+    ro.observe(sheet)
+    return () => ro.disconnect()
+  }, [scale, paper])
+
+  useEffect(() => {
+    const sheet = sheetRef.current
+    if (sheet) setWrapHeight(sheet.offsetHeight * scale)
+  }, [scale, paper])
 
   if (!paper) return <div className="page-loading">加载中…</div>
 
@@ -40,7 +79,8 @@ export function PaperPreview() {
         <button className="btn-primary" onClick={() => window.print()}><Printer size={16} /> 打印 / 另存 PDF</button>
       </div>
 
-      <div className="a4-sheet">
+      <div className="a4-scale-wrap" ref={wrapRef} style={{ height: wrapHeight }}>
+        <div className="a4-sheet" ref={sheetRef} style={{ transform: `scale(${scale})` }}>
         <header className="a4-header">
           <h1>{paper.title}</h1>
           <div className="a4-meta">
@@ -91,6 +131,7 @@ export function PaperPreview() {
             </section>
           )
         })}
+        </div>
       </div>
     </div>
   )

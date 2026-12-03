@@ -454,9 +454,13 @@ export function CropEditor() {
   }
 
   function removeBoxAt(idx: number) {
-    setBoxes((prev) => prev.filter((_, i) => i !== idx))
-    setWorks((prev) => prev.filter((_, i) => i !== idx))
-    setDraftIds((prev) => prev.filter((_, i) => i !== idx))
+    // 同步更新 ref，避免异步渲染间隙里"剩余 0 题"判断失效 / 草稿兜底误存
+    boxesRef.current = boxesRef.current.filter((_, i) => i !== idx)
+    worksRef.current = worksRef.current.filter((_, i) => i !== idx)
+    draftIdsRef.current = draftIdsRef.current.filter((_, i) => i !== idx)
+    setBoxes(boxesRef.current)
+    setWorks(worksRef.current)
+    setDraftIds(draftIdsRef.current)
     setSelected((s) => (s === idx ? -1 : s > idx ? s - 1 : s))
     if (selectedRef.current === idx) prevGeomRef.current = ''
   }
@@ -586,11 +590,10 @@ export function CropEditor() {
       await questionRepo.put(q)
       const draftId = draftIds[selected]
       if (draftId) await draftRepo.delete(draftId)
-      const idx = selected
       prevGeomRef.current = ''
-      removeBoxAt(idx)
-      if (boxesRef.current.length === 0) navigate('/')
-      else setSelected(Math.min(idx, boxesRef.current.length - 1))
+      removeBoxAt(selected)
+      // 保存成功后自动返回错题本列表；未保存的框由离开页面的草稿兜底保留
+      navigate('/')
     } catch (e) {
       console.error(e)
       alert('保存失败，请重试')
