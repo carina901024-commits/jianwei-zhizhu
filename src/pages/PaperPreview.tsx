@@ -35,20 +35,48 @@ export function PaperPreview() {
     })
   }, [id, navigate])
 
-  /** 打印入口：独立模式转浏览器（携带 print=1 参数自动唤起打印） */
-  const handlePrint = useCallback(() => {
-    if (isStandaloneMode()) {
-      const u = new URL(window.location.href)
-      u.searchParams.set('print', '1')
-      const win = window.open(u.toString(), '_blank')
-      if (win) alert('已在浏览器中打开本页，请在新标签页完成打印 / 另存 PDF')
-      else window.location.href = u.toString()
+  /** 打印入口：浏览器用打印管线；独立模式（iOS PWA 不支持 window.print）
+   *  改为应用内生成 PDF 文件 → 系统分享面板（存储到文件 / 打印 / 拷贝） */
+  const [pdfBusy, setPdfBusy] = useState(false)
+  const handlePrint = useCallback(async () => {
+    if (!isStandaloneMode()) {
+      window.print()
       return
     }
-    window.print()
-  }, [])
+    const el = document.querySelector('.print-a4 .a4-sheet') as HTMLElement | null
+    if (!el) { alert('卷面尚未渲染完成，请稍候重试'); return }
+    setPdfBusy(true)
+    try {
+      const { generatePaperPdf } = await import('../services/pdf')
+      const blob = await generatePaperPdf(el, paper?.title ?? '练习卷')
+      const file = new File([blob], `${(paper?.title ?? '练习卷').replace(/[\\/:*?"<>|]/g, '_')}.pdf`, { type: 'application/pdf' })
+      const navShare = (navigator as Navigator & {
+        canShare?: (d: { files: File[] }) => boolean
+        share?: (d: { files: File[]; title?: string }) => Promise<void>
+      })
+      if (navShare.canShare?.({ files: [file] }) && navShare.share) {
+        await navShare.share({ files: [file], title: paper?.title ?? '练习卷' })
+      } else {
+        // 分享面板不可用：退化为下载 / 新窗口打开
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = file.name
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 60000)
+      }
+    } catch (e) {
+      if ((e as Error)?.name !== 'AbortError') {
+        alert('PDF 生成失败：' + (e instanceof Error ? e.message : String(e)) + '\n可改用 Safari 浏览器打开本页后使用「打印 / 另存 PDF」。')
+      }
+    } finally {
+      setPdfBusy(false)
+    }
+  }, [paper])
 
-  // 从独立模式转跳过来（print=1）时，页面渲染完成后自动唤起打印对话框
+  // 从旧流程转跳过来（print=1）时，自动唤起打印（浏览器模式）
   useEffect(() => {
     if (sp.get('print') === '1' && !isStandaloneMode() && paper) {
       const t = setTimeout(() => { try { window.print() } catch { /* 忽略 */ } }, 800)
@@ -160,7 +188,9 @@ export function PaperPreview() {
       <div className="preview-toolbar no-print">
         <button className="btn-ghost" onClick={() => history.back()}><ArrowLeft size={15} /> 返回</button>
         <span className="muted small">历史卷已自动保存（快照固化，源题删除不影响）</span>
-        <button className="btn-primary" onClick={handlePrint}><Printer size={16} /> 打印 / 另存 PDF</button>
+        <button className="btn-primary" onClick={handlePrint} disabled={pdfBusy} aria-busy={pdfBusy}>
+          <Printer size={16} /> {isStandaloneMode() ? (pdfBusy ? '生成 PDF 中…' : '生成 PDF') : '打印 / 另存 PDF'}
+        </button>
       </div>
 
       {/* 屏幕实例：等比缩放适配屏幕 */}

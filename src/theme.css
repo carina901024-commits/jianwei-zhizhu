@@ -612,7 +612,8 @@ img { display: block; }
 .a4-scale-wrap { overflow: hidden; margin: 0 auto; max-width: 100%; }
 .page .a4-scale-wrap { max-width: 100%; }
 .a4-sheet { transform-origin: top left; }
-.print-a4 { display: none; } /* 屏幕上隐藏，仅打印时显示 */
+/* 打印实例：屏幕上置于屏外但保持可渲染（独立模式生成 PDF 需要采集它；打印时移回正常位置） */
+.print-a4 { position: absolute; left: -10000px; top: 0; width: 794px; }
 
 /* 打印样式：仅输出 A4 卷面 */
 @media print {
@@ -622,7 +623,7 @@ img { display: block; }
   .page { padding: 0; max-width: none; }
   /* 隐藏屏幕缩放实例，改用无 transform 的打印实例（规避移动内核打印空白） */
   .a4-scale-wrap { display: none !important; }
-  .print-a4 { display: block !important; }
+  .print-a4 { position: static; left: auto; width: auto; }
   .print-a4 .a4-sheet {
     margin: 0; padding: 0; width: auto; min-height: auto;
     box-shadow: none; border-radius: 0; transform: none;
