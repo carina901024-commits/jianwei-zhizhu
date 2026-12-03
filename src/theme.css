@@ -602,10 +602,11 @@ img { display: block; }
 /* 合并后的加工面板 */
 .editor-panel { padding: 10px; }
 
-/* 屏幕上卷面等比缩放适配屏幕；打印时还原真实 A4 */
+/* 屏幕上卷面等比缩放适配屏幕；打印使用专用无缩放实例 */
 .a4-scale-wrap { overflow: hidden; margin: 0 auto; max-width: 100%; }
 .page .a4-scale-wrap { max-width: 100%; }
 .a4-sheet { transform-origin: top left; }
+.print-a4 { display: none; } /* 屏幕上隐藏，仅打印时显示 */
 
 /* 打印样式：仅输出 A4 卷面 */
 @media print {
@@ -613,11 +614,12 @@ img { display: block; }
   body { background: #fff; }
   .app-shell > .side-nav, .bottom-tabs, .top-bar, .preview-toolbar, .no-print { display: none !important; }
   .page { padding: 0; max-width: none; }
-  .a4-scale-wrap { height: auto !important; overflow: visible; }
-  .a4-sheet {
+  /* 隐藏屏幕缩放实例，改用无 transform 的打印实例（规避移动内核打印空白） */
+  .a4-scale-wrap { display: none !important; }
+  .print-a4 { display: block !important; }
+  .print-a4 .a4-sheet {
     margin: 0; padding: 0; width: auto; min-height: auto;
-    box-shadow: none; border-radius: 0;
-    transform: none !important;
+    box-shadow: none; border-radius: 0; transform: none;
   }
 }
 

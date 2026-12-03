@@ -99,6 +99,62 @@ export function PaperPreview() {
     await paperRepo.put(next)
   }
 
+  // 卷面内容：屏幕实例（等比缩放）与打印实例（无缩放）共用
+  const sheetBody = (
+    <>
+      <header className="a4-header">
+        <h1>{paper.title}</h1>
+        <div className="a4-meta">
+          <span>姓名：__________</span>
+          <span>日期：{paper.createdAt.slice(0, 10)}</span>
+          <span>共 {paper.items.length} 题</span>
+        </div>
+      </header>
+
+      {paper.items.length === 0 && <p className="muted">此卷没有题目</p>}
+
+      {paper.items.map((item, i) => {
+        const useText = !!item.useOcrText && !!item.ocrText
+        return (
+          <section className="a4-question" key={item.questionId + '-' + i}>
+            <div className="a4-q-head">
+              <b>{i + 1}.</b> <span>{item.title}</span>
+            </div>
+
+            {/* 呈现方式切换（仅屏幕可见，不打印） */}
+            <div className="a4-mode-toggle no-print">
+              <button className={`mode-btn${!useText ? ' active' : ''}`}
+                onClick={() => setItemMode(i, false)}>🖼️ 图片</button>
+              <button className={`mode-btn${useText ? ' active' : ''}`}
+                disabled={!item.ocrText}
+                title={item.ocrText ? '使用 OCR 识别的题目文字' : '该题未做过 OCR 识别'}
+                onClick={() => setItemMode(i, true)}>📝 OCR 文字</button>
+            </div>
+
+            {useText ? (
+              <div className="a4-q-text">{item.ocrText}</div>
+            ) : (
+              <div className="a4-q-image" style={{ width: `${Math.round(item.scale * 100)}%` }}>
+                <AssetImage assetId={item.assetId} alt={item.title} />
+                {!item.ocrText && item.useOcrText && (
+                  <p className="a4-answer-label">该题未做过 OCR 识别，已回退为图片</p>
+                )}
+              </div>
+            )}
+
+            {item.includeAnswer && item.originalAssetId && (
+              <div className="a4-q-image original" style={{ width: `${Math.round(item.scale * 100)}%` }}>
+                <p className="a4-answer-label">原始图（含手写答案）</p>
+                <AssetImage assetId={item.originalAssetId} alt="原始答案" />
+              </div>
+            )}
+            <div className="a4-blank" style={{ height: `${item.blankMm}mm` }} />
+          </section>
+        )
+      })}
+    </>
+  )
+
   return (
     <div className="preview-page">
       <div className="preview-toolbar no-print">
@@ -107,59 +163,16 @@ export function PaperPreview() {
         <button className="btn-primary" onClick={handlePrint}><Printer size={16} /> 打印 / 另存 PDF</button>
       </div>
 
+      {/* 屏幕实例：等比缩放适配屏幕 */}
       <div className="a4-scale-wrap" ref={wrapRef} style={{ height: wrapHeight }}>
         <div className="a4-sheet" ref={sheetRef} style={{ transform: `scale(${scale})` }}>
-        <header className="a4-header">
-          <h1>{paper.title}</h1>
-          <div className="a4-meta">
-            <span>姓名：__________</span>
-            <span>日期：{paper.createdAt.slice(0, 10)}</span>
-            <span>共 {paper.items.length} 题</span>
-          </div>
-        </header>
-
-        {paper.items.length === 0 && <p className="muted">此卷没有题目</p>}
-
-        {paper.items.map((item, i) => {
-          const useText = !!item.useOcrText && !!item.ocrText
-          return (
-            <section className="a4-question" key={item.questionId + '-' + i}>
-              <div className="a4-q-head">
-                <b>{i + 1}.</b> <span>{item.title}</span>
-              </div>
-
-              {/* 呈现方式切换（仅屏幕可见，不打印） */}
-              <div className="a4-mode-toggle no-print">
-                <button className={`mode-btn${!useText ? ' active' : ''}`}
-                  onClick={() => setItemMode(i, false)}>🖼️ 图片</button>
-                <button className={`mode-btn${useText ? ' active' : ''}`}
-                  disabled={!item.ocrText}
-                  title={item.ocrText ? '使用 OCR 识别的题目文字' : '该题未做过 OCR 识别'}
-                  onClick={() => setItemMode(i, true)}>📝 OCR 文字</button>
-              </div>
-
-              {useText ? (
-                <div className="a4-q-text">{item.ocrText}</div>
-              ) : (
-                <div className="a4-q-image" style={{ width: `${Math.round(item.scale * 100)}%` }}>
-                  <AssetImage assetId={item.assetId} alt={item.title} />
-                  {!item.ocrText && item.useOcrText && (
-                    <p className="a4-answer-label">该题未做过 OCR 识别，已回退为图片</p>
-                  )}
-                </div>
-              )}
-
-              {item.includeAnswer && item.originalAssetId && (
-                <div className="a4-q-image original" style={{ width: `${Math.round(item.scale * 100)}%` }}>
-                  <p className="a4-answer-label">原始图（含手写答案）</p>
-                  <AssetImage assetId={item.originalAssetId} alt="原始答案" />
-                </div>
-              )}
-              <div className="a4-blank" style={{ height: `${item.blankMm}mm` }} />
-            </section>
-          )
-        })}
+          {sheetBody}
         </div>
+      </div>
+
+      {/* 打印实例：无缩放无变换，专供打印/另存 PDF 渲染管线（部分移动内核打印 transform 缩放内容会输出空白） */}
+      <div className="print-a4">
+        <div className="a4-sheet">{sheetBody}</div>
       </div>
     </div>
   )
