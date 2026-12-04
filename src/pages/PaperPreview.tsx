@@ -147,7 +147,7 @@ export function PaperPreview() {
         return (
           <section className="a4-question" key={item.questionId + '-' + i}>
             <div className="a4-q-head">
-              <b>{i + 1}.</b> <span>{item.title}</span>
+              <b>{i + 1}.</b>
             </div>
 
             {/* 呈现方式切换（仅屏幕可见，不打印） */}

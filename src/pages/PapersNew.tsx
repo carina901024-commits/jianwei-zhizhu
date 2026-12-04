@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+
 import { useNavigate } from 'react-router-dom'
 import { Dice5, ListChecks, Printer } from 'lucide-react'
 import { questionRepo } from '../db/repo'
@@ -27,6 +28,13 @@ export function PapersNew() {
   const [defaultBlankMm, setDefaultBlankMm] = useState(0)
   const [includeAnswer, setIncludeAnswer] = useState(false)
   const [defaultUseOcrText, setDefaultUseOcrText] = useState(false)
+  // 手动勾选区快速筛选（科目 / 掌握情况）
+  const [manualSubjectId, setManualSubjectId] = useState('')
+  const [manualStatus, setManualStatus] = useState<'all' | 'learning' | 'mastered'>('all')
+  const manualList = useMemo(() => pool.filter((q) =>
+    (!manualSubjectId || q.subjectId === manualSubjectId) &&
+    (manualStatus === 'all' || q.status === manualStatus)
+  ), [pool, manualSubjectId, manualStatus])
   const [title, setTitle] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -134,16 +142,38 @@ export function PapersNew() {
           </div>
         )}
         {mode === 'manual' && (
-          <div className="pick-list">
-            {pool.map((q) => (
-              <label key={q.id} className={`pick-item${selectedIds.has(q.id) ? ' checked' : ''}`}>
-                <input type="checkbox" checked={selectedIds.has(q.id)} onChange={() => toggleSelect(q.id)} />
-                <AssetImage assetId={q.mainAssetId} className="pick-thumb" />
-                <span>{q.title}</span>
-              </label>
-            ))}
-            <p className="muted small">已勾选 {selectedIds.size} 题</p>
-          </div>
+          <>
+            {/* 勾选区快速筛选：科目 / 掌握情况（不影响已勾选的题） */}
+            <div className="form-row">
+              <label>科目</label>
+              <div className="chip-row">
+                <button className={`chip${manualSubjectId === '' ? ' active' : ''}`} onClick={() => setManualSubjectId('')}>全部</button>
+                {subjects.map((s) => (
+                  <button key={s.id} className={`chip${manualSubjectId === s.id ? ' active' : ''}`}
+                    onClick={() => setManualSubjectId(s.id)}>{s.name}</button>
+                ))}
+              </div>
+            </div>
+            <div className="form-row">
+              <label>掌握情况</label>
+              <div className="chip-row">
+                <button className={`chip${manualStatus === 'all' ? ' active' : ''}`} onClick={() => setManualStatus('all')}>全部</button>
+                <button className={`chip${manualStatus === 'learning' ? ' active' : ''}`} onClick={() => setManualStatus('learning')}>待攻克</button>
+                <button className={`chip${manualStatus === 'mastered' ? ' active' : ''}`} onClick={() => setManualStatus('mastered')}>已掌握</button>
+              </div>
+            </div>
+            <div className="pick-list">
+              {manualList.map((q) => (
+                <label key={q.id} className={`pick-item${selectedIds.has(q.id) ? ' checked' : ''}`}>
+                  <input type="checkbox" checked={selectedIds.has(q.id)} onChange={() => toggleSelect(q.id)} />
+                  <AssetImage assetId={q.mainAssetId} className="pick-thumb" />
+                  <span>{q.title}</span>
+                </label>
+              ))}
+              {manualList.length === 0 && <p className="muted small">当前筛选下没有题目</p>}
+            </div>
+            <p className="muted small">已勾选 {selectedIds.size} 题（勾选在切换筛选后保留）</p>
+          </>
         )}
       </div>
 
