@@ -266,8 +266,8 @@ img { display: block; }
 .q-check.on { background: var(--accent); border-color: var(--accent); }
 .q-del { position: absolute; right: 6px; top: 6px; background: var(--bg2); }
 .q-thumb {
-  width: 92px; height: 92px; object-fit: cover; object-position: top;
-  border-radius: var(--radius-sm); background: #eef2f0; flex-shrink: 0;
+  width: 92px; height: 92px; object-fit: contain; object-position: center top;
+  border-radius: var(--radius-sm); background: #ffffff; flex-shrink: 0;
 }
 .q-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .q-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -296,7 +296,7 @@ img { display: block; }
   gap: 12px;
 }
 .q-card.sq { flex-direction: column; padding: 8px; gap: 6px; }
-.q-thumb.sq { width: 100%; height: auto; aspect-ratio: 1 / 1; }
+.q-thumb.sq { width: 100%; height: auto; aspect-ratio: 1 / 1; object-fit: contain; }
 .q-card.sq .q-title { font-size: 13px; }
 .q-card.sq .q-meta { font-size: 11.5px; gap: 4px; }
 .q-card.sq .q-del { right: 4px; top: 4px; }
@@ -608,7 +608,7 @@ img { display: block; }
 }
 .pick-item:hover { background: var(--accent-soft); }
 .pick-item.checked { background: var(--accent-soft); }
-.pick-thumb { width: 56px; height: 44px; object-fit: cover; object-position: top; border-radius: 4px; }
+.pick-thumb { width: 56px; height: 44px; object-fit: contain; object-position: center top; background: #fff; border-radius: 4px; }
 
 /* ===== A4 预览与打印 ===== */
 .preview-page { padding: 0; }
