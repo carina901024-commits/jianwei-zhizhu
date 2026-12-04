@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Camera, Search, Trash2, RotateCcw, CheckSquare, X } from 'lucide-react'
+import { Camera, Search, Trash2, RotateCcw, CheckSquare, X, List, LayoutGrid } from 'lucide-react'
 import { questionRepo } from '../db/repo'
 import { useAppStore } from '../store/appStore'
 import { AssetImage } from '../components/AssetImage'
@@ -21,7 +21,15 @@ export function Home() {
   const [search, setSearch] = useState('')
   const [selectMode, setSelectMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>(
+    () => (localStorage.getItem('cuotiben:viewMode') === 'grid' ? 'grid' : 'list'),
+  )
   const navigate = useNavigate()
+
+  function switchView(mode: 'list' | 'grid') {
+    setViewMode(mode)
+    localStorage.setItem('cuotiben:viewMode', mode) // 记住用户偏好
+  }
 
   useEffect(() => { if (statusParam) setStatus(statusParam) }, [statusParam])
 
@@ -126,7 +134,7 @@ export function Home() {
         <input placeholder="搜索错题标题" value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
 
-      {/* 工具行：批量管理 / 回收站 */}
+      {/* 工具行：批量管理 / 回收站 / 视图切换 */}
       <div className="list-tools">
         {!isTrash && (
           <button className={`btn-ghost small${selectMode ? ' active' : ''}`} onClick={() => (selectMode ? exitSelect() : setSelectMode(true))}>
@@ -136,6 +144,10 @@ export function Home() {
         <button className={`btn-ghost small${isTrash ? ' active' : ''}`} onClick={() => setStatus(isTrash ? 'all' : 'trash')}>
           <Trash2 size={14} /> 回收站
         </button>
+        <div className="view-toggle" role="group" aria-label="列表显示方式">
+          <button className={viewMode === 'list' ? 'active' : ''} onClick={() => switchView('list')} aria-label="列表视图（上下排列）"><List size={15} /></button>
+          <button className={viewMode === 'grid' ? 'active' : ''} onClick={() => switchView('grid')} aria-label="卡片视图（正方形网格）"><LayoutGrid size={15} /></button>
+        </div>
       </div>
 
       {isTrash && (
@@ -158,11 +170,12 @@ export function Home() {
           </div>
         )
       ) : (
-        <div className="q-list">
+        <div className={`q-list${viewMode === 'grid' ? ' grid' : ''}`}>
           {questions.map((q) => (
             <QuestionCard
               key={q.id}
               q={q}
+              viewMode={viewMode}
               showTrash={isTrash}
               selectMode={selectMode && !isTrash}
               checked={selectedIds.has(q.id)}
@@ -189,7 +202,7 @@ export function Home() {
   )
 }
 
-function QuestionCard({ q, onClick, onChanged, showTrash, selectMode, checked, onToggle }: {
+function QuestionCard({ q, onClick, onChanged, showTrash, selectMode, checked, onToggle, viewMode = 'list' }: {
   q: Question
   onClick: () => void
   onChanged: () => void
@@ -197,20 +210,22 @@ function QuestionCard({ q, onClick, onChanged, showTrash, selectMode, checked, o
   selectMode?: boolean
   checked?: boolean
   onToggle?: () => void
+  viewMode?: 'list' | 'grid'
 }) {
   const { subjects, categories } = useAppStore()
   const subject = subjects.find((s) => s.id === q.subjectId)
   const category = categories.find((c) => c.id === q.categoryId)
+  const isGrid = viewMode === 'grid'
 
   return (
     <div
-      className={`q-card${selectMode ? ' selectable' : ''}${checked ? ' checked' : ''}`}
+      className={`q-card${isGrid ? ' sq' : ''}${selectMode ? ' selectable' : ''}${checked ? ' checked' : ''}`}
       onClick={selectMode ? onToggle : onClick}
     >
       {selectMode && (
         <span className={`q-check${checked ? ' on' : ''}`} aria-hidden={!checked}>{checked ? '✓' : ''}</span>
       )}
-      <AssetImage assetId={q.mainAssetId} className="q-thumb" alt={q.title} />
+      <AssetImage assetId={q.mainAssetId} className={`q-thumb${isGrid ? ' sq' : ''}`} alt={q.title} />
       <div className="q-info">
         <div className="q-title">{q.title}</div>
         <div className="q-meta">
