@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Undo2, Redo2, Eraser, Save, Eye, RotateCw, Droplets, ScanText, Trash2, SaveAll, Maximize2, ScanLine, Type,
@@ -8,7 +9,7 @@ import {
   assetRepo, draftRepo, questionRepo, newId, today,
 } from '../db/repo'
 import {
-  newEditState, pushStroke, undo as undoStroke, redo as redoStroke, makeThumbAsset, whitenImageData, loadDrawable, drawableSize, drawTextNotes, hitTestTextNote,
+  newEditState, pushStroke, undo as undoStroke, redo as redoStroke, makeThumbAsset, whitenImageData, loadDrawable, drawableSize, drawTextNotes, hitTestTextNote, textNoteBounds,
 } from '../services/image'
 import type { EditState, Stroke, TextNote } from '../services/image'
 import { ocrRecognize, ocrStatusLabel } from '../services/ocr'
@@ -107,6 +108,20 @@ export function CropEditor() {
   const [formColor, setFormColor] = useState('#111111')
   const [formSize, setFormSize] = useState(0.06)
   const [editingTextIdx, setEditingTextIdx] = useState<number | null>(null)
+  // 键盘弹起高度（visualViewport 校正），用于把编辑框抬到键盘上方
+  const [kbInset, setKbInset] = useState(0)
+
+  // 文字模式开启期间监听视口变化：iOS 键盘不改变布局视口，需按 visualViewport 抬高编辑框
+  useEffect(() => {
+    if (!textMode) { setKbInset(0); return }
+    const vv = window.visualViewport
+    if (!vv) return
+    const update = () => setKbInset(Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)))
+    update()
+    vv.addEventListener('resize', update)
+    vv.addEventListener('scroll', update)
+    return () => { vv.removeEventListener('resize', update); vv.removeEventListener('scroll', update) }
+  }, [textMode])
 
   const isReedit = mode === 'reedit'
   const editingQuestionRef = useRef<Question | null>(null)
@@ -388,11 +403,19 @@ export function CropEditor() {
     })
   }
 
-  /** 保存文字备注（新增或编辑替换） */
+  /** 保存文字备注（新增或编辑替换）；未点击选取位置时默认放在图片中央 */
   function saveTextNote() {
     const i = selectedRef.current
-    if (!formText.trim() || !pendingText || i < 0 || i >= worksRef.current.length) return
-    const note: TextNote = { x: pendingText.x, y: pendingText.y, text: formText.trim(), color: formColor, size: formSize }
+    if (!formText.trim() || i < 0 || i >= worksRef.current.length) return
+    let pos = pendingText
+    if (!pos) {
+      const canvas = displayRef.current
+      const b = canvas
+        ? textNoteBounds({ x: 0, y: 0, text: formText.trim(), color: formColor, size: formSize }, canvas.width, canvas.height)
+        : { w: 0.4, h: 0.12 }
+      pos = { x: Math.max(0.02, (1 - b.w) / 2), y: Math.max(0.02, (1 - b.h) / 2) }
+    }
+    const note: TextNote = { x: pos.x, y: pos.y, text: formText.trim(), color: formColor, size: formSize }
     setWorks((prev) => {
       const next = [...prev]
       if (!next[i]) return prev
@@ -832,41 +855,50 @@ export function CropEditor() {
     </div>
   )
 
-  // 文字备注浮层：编辑框直接显示在框选图片上（底部停靠），锚点标记点击位置
-  const textNoteOverlay = textMode && pendingText && (
-    <>
-      <span
-        className="text-note-marker"
-        style={{ left: `${pendingText.x * 100}%`, top: `${pendingText.y * 100}%` }}
-      />
-      <div className="text-note-overlay" onPointerDown={(e) => e.stopPropagation()}>
-        <textarea
-          className="note-input"
-          value={formText}
-          onChange={(e) => setFormText(e.target.value)}
-          placeholder="输入备注内容（可换行）"
-          rows={2}
-          autoFocus
-        />
-        <div className="chip-row">
-          {[['#111111', '黑'], ['#e11d48', '红'], ['#2563eb', '蓝'], ['#16a34a', '绿'], ['#d97706', '橙']].map(([c, n]) => (
-            <button key={c} className={`chip${formColor === c ? ' active' : ''}`} onClick={() => setFormColor(c)}>
-              <span className="bar-dot" style={{ background: c }} /> {n}
-            </button>
-          ))}
-        </div>
-        <div className="chip-row">
-          {[[0.045, '小'], [0.06, '中'], [0.085, '大']].map(([s, n]) => (
-            <button key={n} className={`chip${formSize === s ? ' active' : ''}`} onClick={() => setFormSize(s as number)}>字号 {n}</button>
-          ))}
-        </div>
-        <div className="form-row inline">
-          <button className="btn-primary" disabled={!formText.trim()} onClick={saveTextNote}>{editingTextIdx != null ? '保存修改' : '保存备注'}</button>
-          <button className="btn-ghost" onClick={() => { setPendingText(null); setFormText(''); setEditingTextIdx(null) }}>取消</button>
-        </div>
-      </div>
-    </>
+  // 锚点标记：显示在图片上点击的位置（编辑框本体经 Portal 固定屏幕底部，任何设备都可见）
+  const textNoteMarker = textMode && pendingText && (
+    <span
+      className="text-note-marker"
+      style={{ left: `${pendingText.x * 100}%`, top: `${pendingText.y * 100}%` }}
+    />
   )
+
+  // 文字备注编辑框：参照微信，点「文字」立即弹出，固定屏幕底部 + 键盘避让
+  const textNoteSheet = textMode
+    ? createPortal(
+        <div
+          className="text-note-overlay"
+          style={kbInset > 0 ? { bottom: kbInset + 10 } : undefined}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <textarea
+            className="note-input"
+            value={formText}
+            onChange={(e) => setFormText(e.target.value)}
+            placeholder="输入备注内容（可换行）；点击图片可选取位置"
+            rows={2}
+            autoFocus
+          />
+          <div className="chip-row">
+            {[['#111111', '黑'], ['#e11d48', '红'], ['#2563eb', '蓝'], ['#16a34a', '绿'], ['#d97706', '橙']].map(([c, n]) => (
+              <button key={c} className={`chip${formColor === c ? ' active' : ''}`} onClick={() => setFormColor(c)}>
+                <span className="bar-dot" style={{ background: c }} /> {n}
+              </button>
+            ))}
+          </div>
+          <div className="chip-row">
+            {[[0.045, '小'], [0.06, '中'], [0.085, '大']].map(([s, n]) => (
+              <button key={n} className={`chip${formSize === s ? ' active' : ''}`} onClick={() => setFormSize(s as number)}>字号 {n}</button>
+            ))}
+          </div>
+          <div className="form-row inline">
+            <button className="btn-primary" disabled={!formText.trim()} onClick={saveTextNote}>{editingTextIdx != null ? '保存修改' : '保存备注'}</button>
+            <button className="btn-ghost" onClick={() => { setTextMode(false); setPendingText(null); setFormText(''); setEditingTextIdx(null) }}>完成</button>
+          </div>
+        </div>,
+        document.body,
+      )
+    : null
 
   const editorForm = selBox && selWork && (
     <div className={isReedit ? 'editor-form' : 'panel editor-panel'}>
@@ -930,9 +962,10 @@ export function CropEditor() {
             style={{ touchAction: 'none', cursor: showOriginal ? 'default' : textMode ? 'text' : 'crosshair' }}
           />
           {showOriginal && cropUrl && <img className="editor-original" src={cropUrl} alt="原图" />}
-          {textNoteOverlay}
+          {textNoteMarker}
         </div>
         {toolButtons}
+        {textNoteSheet}
         {editorForm}
         <div className="form-row inline">
           <button className="btn-primary big" onClick={saveReedit} disabled={saving}>
@@ -1003,9 +1036,10 @@ export function CropEditor() {
               style={{ touchAction: 'none', cursor: showOriginal ? 'default' : textMode ? 'text' : 'crosshair' }}
             />
             {showOriginal && cropUrl && <img className="editor-original" src={cropUrl} alt="原图" />}
-            {textNoteOverlay}
+            {textNoteMarker}
           </div>
           {toolButtons}
+          {textNoteSheet}
           {editorForm}
         </div>
       )}
