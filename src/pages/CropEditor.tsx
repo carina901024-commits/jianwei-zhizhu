@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Undo2, Redo2, Eraser, Save, Eye, RotateCw, Droplets, ScanText, Trash2, SaveAll, Maximize2, ScanLine,
+  Undo2, Redo2, Eraser, Save, Eye, RotateCw, Droplets, ScanText, Trash2, SaveAll, Maximize2, ScanLine, Type,
 } from 'lucide-react'
 import dayjs from 'dayjs'
 import {
   assetRepo, draftRepo, questionRepo, newId, today,
 } from '../db/repo'
 import {
-  newEditState, pushStroke, undo as undoStroke, redo as redoStroke, makeThumbAsset, whitenImageData, loadDrawable, drawableSize,
+  newEditState, pushStroke, undo as undoStroke, redo as redoStroke, makeThumbAsset, whitenImageData, loadDrawable, drawableSize, drawTextNotes,
 } from '../services/image'
-import type { EditState, Stroke } from '../services/image'
+import type { EditState, Stroke, TextNote } from '../services/image'
 import { ocrRecognize, ocrStatusLabel } from '../services/ocr'
 import { useAppStore } from '../store/appStore'
 import { VocabChipRow } from '../components/VocabChips'
@@ -100,6 +100,13 @@ export function CropEditor() {
   const [brushSize, setBrushSize] = useState(0.05)
   const [ocrBusy, setOcrBusy] = useState(false)
   const [ocrProgress, setOcrProgress] = useState('')
+  // 文字备注
+  const [textMode, setTextMode] = useState(false)
+  const [pendingText, setPendingText] = useState<{ x: number; y: number } | null>(null)
+  const [formText, setFormText] = useState('')
+  const [formColor, setFormColor] = useState('#111111')
+  const [formSize, setFormSize] = useState(0.06)
+  const [editingTextIdx, setEditingTextIdx] = useState<number | null>(null)
 
   const isReedit = mode === 'reedit'
   const editingQuestionRef = useRef<Question | null>(null)
@@ -292,6 +299,7 @@ export function CropEditor() {
       const all = work.edit.strokes.slice(0, work.edit.strokeIndex)
       if (curStrokeRef.current) all.push(curStrokeRef.current)
       for (const stroke of all) drawStrokePath(ctx, stroke, display.width)
+      if (work.edit.texts.length > 0) drawTextNotes(ctx, work.edit.texts, display.width, display.height)
     }
   }, [])
 
@@ -299,7 +307,7 @@ export function CropEditor() {
     if (ready && selBox) rebuildForSelection()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, selected, selBoxGeom, selEdit.rotate, selEdit.whiten])
-  useEffect(() => { redraw() }, [redraw, selEdit.strokes, selEdit.strokeIndex])
+  useEffect(() => { redraw() }, [redraw, selEdit.strokes, selEdit.strokeIndex, selEdit.texts])
 
   // ===== 擦除交互（作用于当前选中框） =====
   function toCanvasCoords(e: React.PointerEvent): { x: number; y: number } {
@@ -314,6 +322,13 @@ export function CropEditor() {
   function onCanvasPointerDown(e: React.PointerEvent) {
     if (showOriginal || !selBox) return
     const p = toCanvasCoords(e)
+    // 文字模式：点击位置放置备注锚点（擦除暂停）
+    if (textMode) {
+      setPendingText({ x: p.x, y: p.y })
+      setFormText('')
+      setEditingTextIdx(null)
+      return
+    }
     curStrokeRef.current = { size: brushSize, points: [p] }
     ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
   }
@@ -360,6 +375,32 @@ export function CropEditor() {
       next[i] = { ...next[i], ...patch }
       return next
     })
+  }
+
+  /** 保存文字备注（新增或编辑替换） */
+  function saveTextNote() {
+    const i = selectedRef.current
+    if (!formText.trim() || !pendingText || i < 0 || i >= worksRef.current.length) return
+    const note: TextNote = { x: pendingText.x, y: pendingText.y, text: formText.trim(), color: formColor, size: formSize }
+    setWorks((prev) => {
+      const next = [...prev]
+      if (!next[i]) return prev
+      const texts = [...next[i].edit.texts]
+      if (editingTextIdx != null && editingTextIdx < texts.length) texts[editingTextIdx] = note
+      else texts.push(note)
+      next[i] = { ...next[i], edit: { ...next[i].edit, texts } }
+      return next
+    })
+    setPendingText(null)
+    setFormText('')
+    setEditingTextIdx(null)
+  }
+
+  function deleteTextNote(idx: number) {
+    const i = selectedRef.current
+    const work = worksRef.current[i]
+    if (!work) return
+    updateSelWork({ edit: { ...work.edit, texts: work.edit.texts.filter((_, k) => k !== idx) } })
   }
 
   // ===== 框选指针交互（source 模式，作用于大图） =====
@@ -532,6 +573,7 @@ export function CropEditor() {
     fctx.lineCap = 'round'
     fctx.lineJoin = 'round'
     for (const stroke of work.edit.strokes.slice(0, work.edit.strokeIndex)) drawStrokePath(fctx, stroke, final.width)
+    if (work.edit.texts.length > 0) drawTextNotes(fctx, work.edit.texts, final.width, final.height)
     const processedBlob = await canvasToBlob(final)
     const now = new Date().toISOString()
     const processedAsset = {
@@ -685,6 +727,7 @@ export function CropEditor() {
     fctx.lineCap = 'round'
     fctx.lineJoin = 'round'
     for (const stroke of work.edit.strokes.slice(0, work.edit.strokeIndex)) drawStrokePath(fctx, stroke, final.width)
+    if (work.edit.texts.length > 0) drawTextNotes(fctx, work.edit.texts, final.width, final.height)
     const processedBlob = await canvasToBlob(final)
     const now = new Date().toISOString()
     const processedAsset = {
@@ -745,8 +788,11 @@ export function CropEditor() {
       <button className="tool-btn" onClick={() => updateSelWork({ edit: { ...selWork.edit, rotate: ((selWork.edit.rotate + 90) % 360) as EditState['rotate'] } })} title="旋转 90°">
         <RotateCw size={18} /> 旋转
       </button>
-      <button className={`tool-btn${selWork.edit.whiten ? ' active' : ''}`} onClick={() => updateSelWork({ edit: { ...selWork.edit, whiten: !selWork.edit.whiten } })} title="纸张变白">
+      <button className={`tool-btn${selWork.edit.whiten ? ' active' : ''}`} onClick={() => updateSelWork({ edit: { ...selWork.edit, whiten: !selWork.edit.whiten } })} title="纸张变白（背景白化，文字内容不变）">
         <Droplets size={18} /> {selWork.edit.whiten ? '原色' : '变白'}
+      </button>
+      <button className={`tool-btn${textMode ? ' active' : ''}`} onClick={() => { setTextMode((v) => !v); setPendingText(null); setEditingTextIdx(null) }} title="在图片上添加文字备注">
+        <Type size={18} /> 文字
       </button>
       <div className="brush-slider">
         <Eraser size={16} />
@@ -756,6 +802,50 @@ export function CropEditor() {
       <button className={`tool-btn ocr-btn${ocrBusy ? ' busy' : ''}`} onClick={runOCR} disabled={ocrBusy} title="OCR 识别（中文/英文/数字/符号）">
         <ScanText size={18} /> {ocrBusy ? ocrProgress || '识别中…' : 'OCR 识别'}
       </button>
+      {textMode && (
+        <p className="muted small" style={{ margin: 0 }}>
+          文字模式：在图片上点击要添加备注的位置
+        </p>
+      )}
+      {selWork.edit.texts.length > 0 && (
+        <div className="chip-row" style={{ margin: '6px 0 0' }}>
+          {selWork.edit.texts.map((t, i) => (
+            <span key={i} className="chip static">
+              <span className="bar-dot" style={{ background: t.color }} />
+              备注 {i + 1}
+              <button className="chip-del" title="删除该备注" onClick={() => deleteTextNote(i)}>×</button>
+            </span>
+          ))}
+        </div>
+      )}
+      {textMode && pendingText && (
+        <div className="text-note-form">
+          <textarea
+            className="note-input"
+            value={formText}
+            onChange={(e) => setFormText(e.target.value)}
+            placeholder="输入备注内容（可换行）"
+            rows={2}
+            autoFocus
+          />
+          <div className="chip-row">
+            {[['#111111', '黑'], ['#e11d48', '红'], ['#2563eb', '蓝'], ['#16a34a', '绿'], ['#d97706', '橙']].map(([c, n]) => (
+              <button key={c} className={`chip${formColor === c ? ' active' : ''}`} onClick={() => setFormColor(c)}>
+                <span className="bar-dot" style={{ background: c }} /> {n}
+              </button>
+            ))}
+          </div>
+          <div className="chip-row">
+            {[[0.045, '小'], [0.06, '中'], [0.085, '大']].map(([s, n]) => (
+              <button key={n} className={`chip${formSize === s ? ' active' : ''}`} onClick={() => setFormSize(s as number)}>字号 {n}</button>
+            ))}
+          </div>
+          <div className="form-row inline">
+            <button className="btn-primary" disabled={!formText.trim()} onClick={saveTextNote}>保存备注</button>
+            <button className="btn-ghost" onClick={() => { setPendingText(null); setFormText(''); setEditingTextIdx(null) }}>取消</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 

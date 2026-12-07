@@ -8,7 +8,7 @@ import type { Asset, AssetKind, Box, ID } from '../types'
 const MAX_SIDE = 2000 // 原图最长边上限
 const THUMB_SIDE = 480 // 缩略图边长
 const JPEG_QUALITY = 0.85
-const WHITEN_STRENGTH = 0.38 // 纸张变白强度
+// 纸张变白参数见 whitenImageData
 const MAX_UNDO_STEPS = 30
 
 export interface Stroke {
@@ -16,15 +16,44 @@ export interface Stroke {
   points: { x: number; y: number }[] // 归一化坐标
 }
 
+/** 图片上的文字备注（归一化坐标，size 为相对底图宽度的字号比例） */
+export interface TextNote {
+  x: number
+  y: number
+  text: string
+  color: string
+  size: number
+}
+
 export interface EditState {
   rotate: 0 | 90 | 180 | 270
   whiten: boolean
   strokes: Stroke[]
   strokeIndex: number // 撤销指针（strokes 截断到此）
+  texts: TextNote[] // 文字备注
 }
 
 export function newEditState(): EditState {
-  return { rotate: 0, whiten: false, strokes: [], strokeIndex: 0 }
+  return { rotate: 0, whiten: false, strokes: [], strokeIndex: 0, texts: [] }
+}
+
+/** 把文字备注绘制到画布（编辑预览与烘焙共用） */
+export function drawTextNotes(
+  ctx: CanvasRenderingContext2D,
+  texts: TextNote[],
+  canvasW: number,
+  canvasH: number,
+): void {
+  for (const t of texts) {
+    if (!t.text.trim()) continue
+    const fs = Math.max(10, t.size * canvasW)
+    ctx.font = `600 ${fs}px sans-serif`
+    ctx.fillStyle = t.color
+    ctx.textBaseline = 'top'
+    const lines = t.text.split('\n')
+    const y0 = t.y * canvasH
+    lines.forEach((ln, i) => ctx.fillText(ln, t.x * canvasW, y0 + i * fs * 1.4))
+  }
 }
 
 export function pushStroke(state: EditState, s: Stroke): EditState {
@@ -135,13 +164,24 @@ export async function cropAsset(source: Asset, box: Box): Promise<Asset> {
   return canvasToAsset(canvas, 'crop')
 }
 
-/** 纸张变白：像素级向白色映射（确定性，跨浏览器一致） */
+/** 纸张变白（自适应）：只把浅色背景推向纯白（如同擦除），深色内容文字保持不变。
+ *  依据亮度线性渐变：亮于 HIGH 全白，暗于 LOW 不动，中间平滑过渡。确定性算法，跨浏览器一致。 */
+const WHITEN_LOW = 110   // 亮度低于此值视为内容（文字/深色标记），不处理
+const WHITEN_HIGH = 205  // 亮度高于此值视为纸张背景，完全白化
+
+export function whitenFactor(lum: number): number {
+  const t = (lum - WHITEN_LOW) / (WHITEN_HIGH - WHITEN_LOW)
+  return Math.max(0, Math.min(1, t))
+}
+
 export function whitenImageData(data: ImageData): void {
   const px = data.data
   for (let i = 0; i < px.length; i += 4) {
+    const lum = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]
+    const t = whitenFactor(lum)
+    if (t <= 0) continue
     for (let c = 0; c < 3; c++) {
-      const v = px[i + c]
-      px[i + c] = Math.round(v + (255 - v) * WHITEN_STRENGTH)
+      px[i + c] = Math.round(px[i + c] + (255 - px[i + c]) * t)
     }
   }
 }

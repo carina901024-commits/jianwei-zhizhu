@@ -119,15 +119,6 @@ export function PaperPreview() {
 
   if (!paper) return <div className="page-loading">加载中…</div>
 
-  /** 单题切换呈现方式：图片 / OCR 文字（写回练习卷，持久保留） */
-  async function setItemMode(index: number, useText: boolean) {
-    if (!paper) return
-    const items = paper.items.map((it, i) => (i === index ? { ...it, useOcrText: useText } : it))
-    const next = { ...paper, items }
-    setPaper(next)
-    await paperRepo.put(next)
-  }
-
   // 卷面内容：屏幕实例（等比缩放）与打印实例（无缩放）共用
   const sheetBody = (
     <>
@@ -148,16 +139,6 @@ export function PaperPreview() {
           <section className="a4-question" key={item.questionId + '-' + i}>
             <div className="a4-q-head">
               <b>{i + 1}.</b>
-            </div>
-
-            {/* 呈现方式切换（仅屏幕可见，不打印） */}
-            <div className="a4-mode-toggle no-print">
-              <button className={`mode-btn${!useText ? ' active' : ''}`}
-                onClick={() => setItemMode(i, false)}>🖼️ 图片</button>
-              <button className={`mode-btn${useText ? ' active' : ''}`}
-                disabled={!item.ocrText}
-                title={item.ocrText ? '使用 OCR 识别的题目文字' : '该题未做过 OCR 识别'}
-                onClick={() => setItemMode(i, true)}>📝 OCR 文字</button>
             </div>
 
             {useText ? (
