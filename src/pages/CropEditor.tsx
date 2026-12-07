@@ -8,7 +8,7 @@ import {
   assetRepo, draftRepo, questionRepo, newId, today,
 } from '../db/repo'
 import {
-  newEditState, pushStroke, undo as undoStroke, redo as redoStroke, makeThumbAsset, whitenImageData, loadDrawable, drawableSize, drawTextNotes,
+  newEditState, pushStroke, undo as undoStroke, redo as redoStroke, makeThumbAsset, whitenImageData, loadDrawable, drawableSize, drawTextNotes, hitTestTextNote,
 } from '../services/image'
 import type { EditState, Stroke, TextNote } from '../services/image'
 import { ocrRecognize, ocrStatusLabel } from '../services/ocr'
@@ -322,11 +322,22 @@ export function CropEditor() {
   function onCanvasPointerDown(e: React.PointerEvent) {
     if (showOriginal || !selBox) return
     const p = toCanvasCoords(e)
-    // 文字模式：点击位置放置备注锚点（擦除暂停）
+    // 文字模式：点击已有备注 → 再次编辑；点击空白处 → 新增备注（擦除暂停）
     if (textMode) {
-      setPendingText({ x: p.x, y: p.y })
-      setFormText('')
-      setEditingTextIdx(null)
+      const canvas = displayRef.current
+      const hit = canvas ? hitTestTextNote(selEdit.texts, p, canvas.width, canvas.height) : -1
+      if (hit >= 0) {
+        const t = selEdit.texts[hit]
+        setEditingTextIdx(hit)
+        setPendingText({ x: t.x, y: t.y })
+        setFormText(t.text)
+        setFormColor(t.color)
+        setFormSize(t.size)
+      } else {
+        setPendingText({ x: p.x, y: p.y })
+        setFormText('')
+        setEditingTextIdx(null)
+      }
       return
     }
     curStrokeRef.current = { size: brushSize, points: [p] }
@@ -804,7 +815,7 @@ export function CropEditor() {
       </button>
       {textMode && (
         <p className="muted small" style={{ margin: 0 }}>
-          文字模式：在图片上点击要添加备注的位置
+          文字模式：点击空白处添加备注，点击已有文字可再次编辑
         </p>
       )}
       {selWork.edit.texts.length > 0 && (
@@ -850,7 +861,7 @@ export function CropEditor() {
           ))}
         </div>
         <div className="form-row inline">
-          <button className="btn-primary" disabled={!formText.trim()} onClick={saveTextNote}>保存备注</button>
+          <button className="btn-primary" disabled={!formText.trim()} onClick={saveTextNote}>{editingTextIdx != null ? '保存修改' : '保存备注'}</button>
           <button className="btn-ghost" onClick={() => { setPendingText(null); setFormText(''); setEditingTextIdx(null) }}>取消</button>
         </div>
       </div>
@@ -916,7 +927,7 @@ export function CropEditor() {
             onPointerMove={onCanvasPointerMove}
             onPointerUp={onCanvasPointerUp}
             onPointerCancel={onCanvasPointerUp}
-            style={{ touchAction: 'none', cursor: showOriginal ? 'default' : 'crosshair' }}
+            style={{ touchAction: 'none', cursor: showOriginal ? 'default' : textMode ? 'text' : 'crosshair' }}
           />
           {showOriginal && cropUrl && <img className="editor-original" src={cropUrl} alt="原图" />}
           {textNoteOverlay}
@@ -989,7 +1000,7 @@ export function CropEditor() {
               onPointerMove={onCanvasPointerMove}
               onPointerUp={onCanvasPointerUp}
               onPointerCancel={onCanvasPointerUp}
-              style={{ touchAction: 'none', cursor: showOriginal ? 'default' : 'crosshair' }}
+              style={{ touchAction: 'none', cursor: showOriginal ? 'default' : textMode ? 'text' : 'crosshair' }}
             />
             {showOriginal && cropUrl && <img className="editor-original" src={cropUrl} alt="原图" />}
             {textNoteOverlay}

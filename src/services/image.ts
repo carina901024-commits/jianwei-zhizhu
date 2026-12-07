@@ -56,6 +56,42 @@ export function drawTextNotes(
   }
 }
 
+let measureCtx: CanvasRenderingContext2D | null = null
+function getMeasureCtx(): CanvasRenderingContext2D {
+  if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d')!
+  return measureCtx
+}
+
+/** 文字备注包围盒（归一化坐标；排版与 drawTextNotes 一致，供点击命中/再编辑使用） */
+export function textNoteBounds(
+  note: TextNote,
+  canvasW: number,
+  canvasH: number,
+): { x: number; y: number; w: number; h: number } {
+  const fs = Math.max(10, note.size * canvasW)
+  const ctx = getMeasureCtx()
+  ctx.font = `600 ${fs}px sans-serif`
+  const lines = note.text.split('\n')
+  let maxW = 0
+  for (const ln of lines) maxW = Math.max(maxW, ctx.measureText(ln).width)
+  return { x: note.x, y: note.y, w: maxW / canvasW, h: (lines.length * fs * 1.4) / canvasH }
+}
+
+/** 点击命中测试：返回命中的备注下标（后添加的优先），未命中返回 -1 */
+export function hitTestTextNote(
+  texts: TextNote[],
+  p: { x: number; y: number },
+  canvasW: number,
+  canvasH: number,
+  pad = 0.02,
+): number {
+  for (let i = texts.length - 1; i >= 0; i--) {
+    const b = textNoteBounds(texts[i], canvasW, canvasH)
+    if (p.x >= b.x - pad && p.x <= b.x + b.w + pad && p.y >= b.y - pad && p.y <= b.y + b.h + pad) return i
+  }
+  return -1
+}
+
 export function pushStroke(state: EditState, s: Stroke): EditState {
   const strokes = state.strokes.slice(0, state.strokeIndex)
   strokes.push(s)
@@ -167,7 +203,7 @@ export async function cropAsset(source: Asset, box: Box): Promise<Asset> {
 /** 纸张变白（自适应）：只把浅色背景推向纯白（如同擦除），深色内容文字保持不变。
  *  依据亮度线性渐变：亮于 HIGH 全白，暗于 LOW 不动，中间平滑过渡。确定性算法，跨浏览器一致。 */
 const WHITEN_LOW = 110   // 亮度低于此值视为内容（文字/深色标记），不处理
-const WHITEN_HIGH = 205  // 亮度高于此值视为纸张背景，完全白化
+const WHITEN_HIGH = 190  // 亮度高于此值视为纸张背景，完全白化为纯白 #FFFFFF
 
 export function whitenFactor(lum: number): number {
   const t = (lum - WHITEN_LOW) / (WHITEN_HIGH - WHITEN_LOW)

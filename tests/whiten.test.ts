@@ -21,6 +21,12 @@ describe('纸张变白（自适应亮度渐变）', () => {
     expect([img.data[0], img.data[1], img.data[2]]).toEqual([255, 255, 255])
   })
 
+  it('浅色纸张背景完全白化为纯白 #FFFFFF', () => {
+    const img = fakeImage([[200, 198, 202, 255]]) // 亮度 ≈ 199，高于阈值 190
+    whitenImageData(img)
+    expect([img.data[0], img.data[1], img.data[2]]).toEqual([255, 255, 255])
+  })
+
   it('中间亮度平滑过渡（部分白化）', () => {
     const img = fakeImage([[160, 160, 160, 255]])
     whitenImageData(img)
