@@ -818,35 +818,43 @@ export function CropEditor() {
           ))}
         </div>
       )}
-      {textMode && pendingText && (
-        <div className="text-note-form">
-          <textarea
-            className="note-input"
-            value={formText}
-            onChange={(e) => setFormText(e.target.value)}
-            placeholder="输入备注内容（可换行）"
-            rows={2}
-            autoFocus
-          />
-          <div className="chip-row">
-            {[['#111111', '黑'], ['#e11d48', '红'], ['#2563eb', '蓝'], ['#16a34a', '绿'], ['#d97706', '橙']].map(([c, n]) => (
-              <button key={c} className={`chip${formColor === c ? ' active' : ''}`} onClick={() => setFormColor(c)}>
-                <span className="bar-dot" style={{ background: c }} /> {n}
-              </button>
-            ))}
-          </div>
-          <div className="chip-row">
-            {[[0.045, '小'], [0.06, '中'], [0.085, '大']].map(([s, n]) => (
-              <button key={n} className={`chip${formSize === s ? ' active' : ''}`} onClick={() => setFormSize(s as number)}>字号 {n}</button>
-            ))}
-          </div>
-          <div className="form-row inline">
-            <button className="btn-primary" disabled={!formText.trim()} onClick={saveTextNote}>保存备注</button>
-            <button className="btn-ghost" onClick={() => { setPendingText(null); setFormText(''); setEditingTextIdx(null) }}>取消</button>
-          </div>
-        </div>
-      )}
     </div>
+  )
+
+  // 文字备注浮层：编辑框直接显示在框选图片上（底部停靠），锚点标记点击位置
+  const textNoteOverlay = textMode && pendingText && (
+    <>
+      <span
+        className="text-note-marker"
+        style={{ left: `${pendingText.x * 100}%`, top: `${pendingText.y * 100}%` }}
+      />
+      <div className="text-note-overlay" onPointerDown={(e) => e.stopPropagation()}>
+        <textarea
+          className="note-input"
+          value={formText}
+          onChange={(e) => setFormText(e.target.value)}
+          placeholder="输入备注内容（可换行）"
+          rows={2}
+          autoFocus
+        />
+        <div className="chip-row">
+          {[['#111111', '黑'], ['#e11d48', '红'], ['#2563eb', '蓝'], ['#16a34a', '绿'], ['#d97706', '橙']].map(([c, n]) => (
+            <button key={c} className={`chip${formColor === c ? ' active' : ''}`} onClick={() => setFormColor(c)}>
+              <span className="bar-dot" style={{ background: c }} /> {n}
+            </button>
+          ))}
+        </div>
+        <div className="chip-row">
+          {[[0.045, '小'], [0.06, '中'], [0.085, '大']].map(([s, n]) => (
+            <button key={n} className={`chip${formSize === s ? ' active' : ''}`} onClick={() => setFormSize(s as number)}>字号 {n}</button>
+          ))}
+        </div>
+        <div className="form-row inline">
+          <button className="btn-primary" disabled={!formText.trim()} onClick={saveTextNote}>保存备注</button>
+          <button className="btn-ghost" onClick={() => { setPendingText(null); setFormText(''); setEditingTextIdx(null) }}>取消</button>
+        </div>
+      </div>
+    </>
   )
 
   const editorForm = selBox && selWork && (
@@ -911,6 +919,7 @@ export function CropEditor() {
             style={{ touchAction: 'none', cursor: showOriginal ? 'default' : 'crosshair' }}
           />
           {showOriginal && cropUrl && <img className="editor-original" src={cropUrl} alt="原图" />}
+          {textNoteOverlay}
         </div>
         {toolButtons}
         {editorForm}
@@ -983,6 +992,7 @@ export function CropEditor() {
               style={{ touchAction: 'none', cursor: showOriginal ? 'default' : 'crosshair' }}
             />
             {showOriginal && cropUrl && <img className="editor-original" src={cropUrl} alt="原图" />}
+            {textNoteOverlay}
           </div>
           {toolButtons}
           {editorForm}

@@ -657,11 +657,19 @@ img { display: block; }
 .a4-answer-label { font-size: 9pt; color: #888; margin: 0 0 1mm; text-align: center; }
 .a4-blank { flex-basis: 100%; border-bottom: 1px dashed #ccc; }
 
-/* 文字备注表单 */
-.text-note-form {
+/* 文字备注：编辑框浮在框选图片上（底部停靠），锚点标记点击位置 */
+.text-note-marker {
+  position: absolute; z-index: 29; width: 14px; height: 14px;
+  margin: -7px 0 0 -7px; border-radius: 50%;
+  background: var(--accent); border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); pointer-events: none;
+}
+.text-note-overlay {
+  position: absolute; z-index: 30; left: 8px; right: 8px; bottom: 8px;
   display: flex; flex-direction: column; gap: 6px;
-  background: var(--accent-soft); border-radius: var(--radius-sm);
-  padding: 10px; margin-top: 8px;
+  background: var(--bg2); border: 1px solid var(--rule);
+  border-radius: var(--radius-sm); padding: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
 }
 
 /* 题目呈现：OCR 文字 */
