@@ -22,13 +22,13 @@ export function Home() {
   const [selectMode, setSelectMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [viewMode, setViewMode] = useState<'list' | 'grid'>(
-    () => (localStorage.getItem('cuotiben:viewMode') === 'grid' ? 'grid' : 'list'),
+    () => (localStorage.getItem('cuotiben:viewMode:v2') === 'list' ? 'list' : 'grid'), // 正方形卡片为默认展示
   )
   const navigate = useNavigate()
 
   function switchView(mode: 'list' | 'grid') {
     setViewMode(mode)
-    localStorage.setItem('cuotiben:viewMode', mode) // 记住用户偏好
+    localStorage.setItem('cuotiben:viewMode:v2', mode) // 记住用户偏好
   }
 
   useEffect(() => { if (statusParam) setStatus(statusParam) }, [statusParam])
@@ -230,14 +230,14 @@ function QuestionCard({ q, onClick, onChanged, showTrash, selectMode, checked, o
         <div className="q-title">{q.title}</div>
         <div className="q-meta">
           {subject && <span className="tag" style={{ background: subject.color }}>{subject.name}</span>}
-          {category && <span className="tag tag-soft">{category.name}</span>}
-          <span className="q-date">{q.questionDate}</span>
+          {category && !isGrid && <span className="tag tag-soft">{category.name}</span>}
+          {!isGrid && <span className="q-date">{q.questionDate}</span>}
         </div>
         <div className="q-meta">
           <span className={`tag ${q.status === 'mastered' ? 'tag-mastered' : 'tag-learning'}`}>
             {q.status === 'mastered' ? '✓ 已掌握' : '待攻克'}
           </span>
-          <span className="q-count">答对 {q.correctCount} 次</span>
+          {!isGrid && <span className="q-count">答对 {q.correctCount} 次</span>}
         </div>
       </div>
       {showTrash ? (
