@@ -5,7 +5,7 @@ import { paperRepo, questionRepo } from '../db/repo'
 import { AssetImage } from '../components/AssetImage'
 import { appAlert } from '../components/Dialogs'
 import { useAppStore } from '../store/appStore'
-import type { Paper } from '../types'
+import type { ID, Paper } from '../types'
 
 // ===== 练习卷预览：A4 纵向 / 打印 / 另存 PDF =====
 // R14：A4 纵向，左右 10mm，单栏；答题空白按 mm 计
@@ -23,10 +23,11 @@ export function PaperPreview() {
   const { id } = useParams()
   const navigate = useNavigate()
   const [sp] = useSearchParams()
-  const { subjects } = useAppStore()
+  const { subjects, vocabs } = useAppStore()
+  const reasons = vocabs.filter((v) => v.kind === 'reason') // 系统设置的“错误原因”词库
   const [paper, setPaper] = useState<Paper | null>(null)
-  // 题目元信息（科目/日期）：按 questionId 回查原题；原题已删则留空供手写
-  const [qmeta, setQmeta] = useState<Record<string, { subject?: string; date?: string }>>({})
+  // 题目元信息（科目/日期/已选错因）：按 questionId 回查原题；原题已删则留空供手写
+  const [qmeta, setQmeta] = useState<Record<string, { subject?: string; date?: string; reasonId?: ID }>>({})
   const wrapRef = useRef<HTMLDivElement>(null)
   const sheetRef = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(1)
@@ -46,11 +47,11 @@ export function PaperPreview() {
     let cancelled = false
     ;(async () => {
       const ids = [...new Set(paper.items.map((it) => it.questionId))]
-      const metas: Record<string, { subject?: string; date?: string }> = {}
+      const metas: Record<string, { subject?: string; date?: string; reasonId?: ID }> = {}
       for (const qid of ids) {
         const q = await questionRepo.get(qid).catch(() => undefined)
         if (q && !cancelled) {
-          metas[qid] = { subject: subjects.find((s) => s.id === q.subjectId)?.name, date: q.questionDate }
+          metas[qid] = { subject: subjects.find((s) => s.id === q.subjectId)?.name, date: q.questionDate, reasonId: q.errorReasonId }
         }
       }
       if (!cancelled) setQmeta(metas)
@@ -170,14 +171,16 @@ export function PaperPreview() {
                 <label>日期</label>
                 <span className="a4-field-line">{meta?.date ?? ''}</span>
               </div>
-              <div className="a4-reasons">
-                <div className="a4-block-label">错因分析</div>
-                <ul>
-                  {['知识点不熟', '思路错误', '审题不仔细', '粗心大意', '运算错误', '其他'].map((r, k) => (
-                    <li key={r}><span>{k + 1}、{r}</span><span className="a4-checkbox" /></li>
-                  ))}
-                </ul>
-              </div>
+              {reasons.length > 0 && (
+                <div className="a4-reasons">
+                  <div className="a4-block-label">错因分析</div>
+                  <ul>
+                    {reasons.map((r, k) => (
+                      <li key={r.id}><span>{k + 1}、{r.name}</span><span className={`a4-checkbox${meta?.reasonId === r.id ? ' on' : ''}`} /></li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <div className="a4-knowledge">
                 <div className="a4-block-label">知识点</div>
                 <div className="a4-knowledge-lines"><span /><span /></div>
@@ -210,8 +213,8 @@ export function PaperPreview() {
               )}
 
               <div className="a4-answer-box">
-                <span className="a4-answer-tab">答题</span>
-                <div className="a4-answer-space" style={{ height: `${item.blankMm}mm` }} />
+                <span className="a4-answer-tab">备注</span>
+                <div className="a4-answer-space" style={{ height: `${item.blankMm * 2}mm` }} />
               </div>
             </div>
           </section>
