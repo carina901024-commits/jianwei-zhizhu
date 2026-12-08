@@ -142,11 +142,9 @@ export function PaperPreview() {
 
   if (!paper) return <div className="page-loading">加载中…</div>
 
-  // 卷头汇总：科目与错题日期取自各题原题去重（原题已删则不计入）
+  // 卷头汇总：科目取自各题原题去重（原题已删则不计入）
   const metas = paper.items.flatMap((it) => { const m = qmeta[it.questionId]; return m ? [m] : [] })
   const subjectsText = [...new Set(metas.map((m) => m.subject).filter(Boolean))].join('、')
-  const dates = [...new Set(metas.map((m) => m.date).filter(Boolean))].sort()
-  const dateRange = dates.length === 0 ? '' : dates[0] === dates[dates.length - 1] ? dates[0] : `${dates[0]} ~ ${dates[dates.length - 1]}`
 
   // 卷面内容：屏幕实例（等比缩放）与打印实例（无缩放）共用
   const sheetBody = (
@@ -156,7 +154,6 @@ export function PaperPreview() {
         <div className="a4-meta">
           <span>姓名：__________</span>
           <span>科目：{subjectsText}</span>
-          <span>错题日期：{dateRange}</span>
           <span>共 {paper.items.length} 题</span>
         </div>
       </header>
@@ -166,9 +163,9 @@ export function PaperPreview() {
       {paper.items.map((item, i) => {
         const useText = !!item.useOcrText && !!item.ocrText
         const meta = qmeta[item.questionId]
-        // 题图宽度重标定：卡片右列可用宽(~141mm)比旧版题图区(~181mm)窄，
+        // 题图宽度重标定：卡片右列可用宽(~146mm)比旧版题图区(~181mm)窄，
         // 按基准比放大 scale 使打印物理尺寸与旧版一致；超出右列时封顶铺满
-        const imgPct = Math.min(100, Math.round(((item.scale * 181 + 8.5) / 150) * 100))
+        const imgPct = Math.min(100, Math.round(((item.scale * 181 + 8.5) / 155) * 100))
         return (
           <section className="a4-card" key={item.questionId + '-' + i}>
             {/* 左信息列：科目 / 日期 / 错因分析 / 知识点（供手写补全） */}
