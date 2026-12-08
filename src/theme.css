@@ -666,9 +666,8 @@ img { display: block; }
 .a4-checkbox { width: 3mm; height: 3mm; border: 0.3mm solid #475569; border-radius: 0.6mm; flex-shrink: 0; }
 .a4-checkbox.on { background: #2563eb; border-color: #2563eb; position: relative; }
 .a4-checkbox.on::after { content: '✓'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 6.5pt; line-height: 1; }
-.a4-knowledge { display: flex; flex-direction: column; gap: 1.5mm; flex: 1; }
-.a4-knowledge-lines { display: flex; flex-direction: column; gap: 5mm; }
-.a4-knowledge-lines span { border-bottom: 0.3mm dashed #94a3b8; }
+.a4-knowledge { display: flex; flex-direction: column; gap: 1.5mm; flex: 1; min-height: 21mm; }
+.a4-knowledge-lines { flex: 1; background-image: repeating-linear-gradient(to bottom, #64748b 0, #64748b 0.3mm, transparent 0.3mm, transparent 7mm); }
 .a4-card-right { display: flex; flex-direction: column; gap: 2.5mm; min-width: 0; }
 .a4-source { display: flex; align-items: center; gap: 2mm; overflow: hidden; }
 .a4-source-tag { background: #2563eb; color: #fff; border-radius: 1.2mm; padding: 0.5mm 2mm; font-size: 9.5pt; white-space: nowrap; flex-shrink: 0; }
@@ -678,9 +677,9 @@ img { display: block; }
 .a4-q-image img { width: 100%; height: auto; border: 1px solid #e5e7eb; }
 .a4-q-image.original { margin-top: 1mm; }
 .a4-answer-label { font-size: 9pt; color: #888; margin: 0 0 1mm; text-align: center; }
-.a4-answer-box { position: relative; border: 0.4mm solid #f59e0b; border-radius: 2mm; padding: 3mm 2mm 2mm; margin-top: 1.5mm; }
+.a4-answer-box { position: relative; border: 0.4mm solid #f59e0b; border-radius: 2mm; padding: 3mm 2mm 2mm; margin-top: 1.5mm; flex: 1 1 auto; display: flex; flex-direction: column; min-height: 25mm; }
 .a4-answer-tab { position: absolute; top: -2.6mm; left: 4mm; background: #f59e0b; color: #fff; font-size: 8.5pt; line-height: 1.6; border-radius: 1.2mm; padding: 0.2mm 2.4mm; }
-.a4-answer-space { width: 100%; }
+.a4-answer-space { flex: 1 1 auto; width: 100%; }
 
 /* 文字备注：锚点标记显示在图片点击处；编辑框为固定屏幕底部的浮层（微信式，任意设备可见） */
 .text-note-marker {

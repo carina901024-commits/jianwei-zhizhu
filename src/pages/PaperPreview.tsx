@@ -159,6 +159,9 @@ export function PaperPreview() {
       {paper.items.map((item, i) => {
         const useText = !!item.useOcrText && !!item.ocrText
         const meta = qmeta[item.questionId]
+        // 题图宽度重标定：卡片右列可用宽(~136mm)比旧版题图区(~181mm)窄，
+        // 按基准比放大 scale 使打印物理尺寸与旧版一致；超出右列时封顶铺满
+        const imgPct = Math.min(100, Math.round(((item.scale * 181 + 8.5) / 145) * 100))
         return (
           <section className="a4-card" key={item.questionId + '-' + i}>
             {/* 左信息列：科目 / 日期 / 错因分析 / 知识点（供手写补全） */}
@@ -183,7 +186,7 @@ export function PaperPreview() {
               )}
               <div className="a4-knowledge">
                 <div className="a4-block-label">知识点</div>
-                <div className="a4-knowledge-lines"><span /><span /></div>
+                <div className="a4-knowledge-lines" />
               </div>
             </div>
 
@@ -197,7 +200,7 @@ export function PaperPreview() {
               {useText ? (
                 <div className="a4-q-text">{item.ocrText}</div>
               ) : (
-                <div className="a4-q-image" style={{ width: `${Math.round(item.scale * 100)}%` }}>
+                <div className="a4-q-image" style={{ width: `${imgPct}%` }}>
                   <AssetImage assetId={item.assetId} alt={item.title} />
                   {!item.ocrText && item.useOcrText && (
                     <p className="a4-answer-label">该题未做过 OCR 识别，已回退为图片</p>
@@ -206,7 +209,7 @@ export function PaperPreview() {
               )}
 
               {item.includeAnswer && item.originalAssetId && (
-                <div className="a4-q-image original" style={{ width: `${Math.round(item.scale * 100)}%` }}>
+                <div className="a4-q-image original" style={{ width: `${imgPct}%` }}>
                   <p className="a4-answer-label">原始图（含手写答案）</p>
                   <AssetImage assetId={item.originalAssetId} alt="原始答案" />
                 </div>
@@ -214,7 +217,7 @@ export function PaperPreview() {
 
               <div className="a4-answer-box">
                 <span className="a4-answer-tab">备注</span>
-                <div className="a4-answer-space" style={{ height: `${item.blankMm * 2}mm` }} />
+                <div className="a4-answer-space" style={{ minHeight: `${item.blankMm * 2}mm` }} />
               </div>
             </div>
           </section>
