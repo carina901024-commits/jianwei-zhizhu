@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Printer, ArrowLeft } from 'lucide-react'
-import { paperRepo } from '../db/repo'
+import { paperRepo, questionRepo } from '../db/repo'
 import { AssetImage } from '../components/AssetImage'
 import { appAlert } from '../components/Dialogs'
+import { useAppStore } from '../store/appStore'
 import type { Paper } from '../types'
 
 // ===== 练习卷预览：A4 纵向 / 打印 / 另存 PDF =====
@@ -22,7 +23,10 @@ export function PaperPreview() {
   const { id } = useParams()
   const navigate = useNavigate()
   const [sp] = useSearchParams()
+  const { subjects } = useAppStore()
   const [paper, setPaper] = useState<Paper | null>(null)
+  // 题目元信息（科目/日期）：按 questionId 回查原题；原题已删则留空供手写
+  const [qmeta, setQmeta] = useState<Record<string, { subject?: string; date?: string }>>({})
   const wrapRef = useRef<HTMLDivElement>(null)
   const sheetRef = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(1)
@@ -35,6 +39,24 @@ export function PaperPreview() {
       setPaper(p)
     })
   }, [id, navigate])
+
+  // 回查每题的科目与日期（旧卷快照不含这两项，按原题补全）
+  useEffect(() => {
+    if (!paper) return
+    let cancelled = false
+    ;(async () => {
+      const ids = [...new Set(paper.items.map((it) => it.questionId))]
+      const metas: Record<string, { subject?: string; date?: string }> = {}
+      for (const qid of ids) {
+        const q = await questionRepo.get(qid).catch(() => undefined)
+        if (q && !cancelled) {
+          metas[qid] = { subject: subjects.find((s) => s.id === q.subjectId)?.name, date: q.questionDate }
+        }
+      }
+      if (!cancelled) setQmeta(metas)
+    })()
+    return () => { cancelled = true }
+  }, [paper, subjects])
 
   /** 打印入口：浏览器用打印管线；独立模式（iOS PWA 不支持 window.print）
    *  改为应用内生成 PDF 文件 → 系统分享面板（存储到文件 / 打印 / 拷贝） */
@@ -135,30 +157,63 @@ export function PaperPreview() {
 
       {paper.items.map((item, i) => {
         const useText = !!item.useOcrText && !!item.ocrText
+        const meta = qmeta[item.questionId]
         return (
-          <section className="a4-question" key={item.questionId + '-' + i}>
-            <div className="a4-q-head">
-              <b>{i + 1}.</b>
+          <section className="a4-card" key={item.questionId + '-' + i}>
+            {/* 左信息列：科目 / 日期 / 错因分析 / 知识点（供手写补全） */}
+            <div className="a4-card-left">
+              <div className="a4-field">
+                <label>科目</label>
+                <span className="a4-field-line">{meta?.subject ?? ''}</span>
+              </div>
+              <div className="a4-field">
+                <label>日期</label>
+                <span className="a4-field-line">{meta?.date ?? ''}</span>
+              </div>
+              <div className="a4-reasons">
+                <div className="a4-block-label">错因分析</div>
+                <ul>
+                  {['知识点不熟', '思路错误', '审题不仔细', '粗心大意', '运算错误', '其他'].map((r, k) => (
+                    <li key={r}><span>{k + 1}、{r}</span><span className="a4-checkbox" /></li>
+                  ))}
+                </ul>
+              </div>
+              <div className="a4-knowledge">
+                <div className="a4-block-label">知识点</div>
+                <div className="a4-knowledge-lines"><span /><span /></div>
+              </div>
             </div>
 
-            {useText ? (
-              <div className="a4-q-text">{item.ocrText}</div>
-            ) : (
-              <div className="a4-q-image" style={{ width: `${Math.round(item.scale * 100)}%` }}>
-                <AssetImage assetId={item.assetId} alt={item.title} />
-                {!item.ocrText && item.useOcrText && (
-                  <p className="a4-answer-label">该题未做过 OCR 识别，已回退为图片</p>
-                )}
+            {/* 右题目区：题目来源=错题标题；题目区域=框选的图片 或 OCR 识别内容 */}
+            <div className="a4-card-right">
+              <div className="a4-source">
+                <span className="a4-source-tag">第 {i + 1} 题</span>
+                <span className="a4-source-pill">题目来源：{item.title}</span>
               </div>
-            )}
 
-            {item.includeAnswer && item.originalAssetId && (
-              <div className="a4-q-image original" style={{ width: `${Math.round(item.scale * 100)}%` }}>
-                <p className="a4-answer-label">原始图（含手写答案）</p>
-                <AssetImage assetId={item.originalAssetId} alt="原始答案" />
+              {useText ? (
+                <div className="a4-q-text">{item.ocrText}</div>
+              ) : (
+                <div className="a4-q-image" style={{ width: `${Math.round(item.scale * 100)}%` }}>
+                  <AssetImage assetId={item.assetId} alt={item.title} />
+                  {!item.ocrText && item.useOcrText && (
+                    <p className="a4-answer-label">该题未做过 OCR 识别，已回退为图片</p>
+                  )}
+                </div>
+              )}
+
+              {item.includeAnswer && item.originalAssetId && (
+                <div className="a4-q-image original" style={{ width: `${Math.round(item.scale * 100)}%` }}>
+                  <p className="a4-answer-label">原始图（含手写答案）</p>
+                  <AssetImage assetId={item.originalAssetId} alt="原始答案" />
+                </div>
+              )}
+
+              <div className="a4-answer-box">
+                <span className="a4-answer-tab">答题</span>
+                <div className="a4-answer-space" style={{ height: `${item.blankMm}mm` }} />
               </div>
-            )}
-            <div className="a4-blank" style={{ height: `${item.blankMm}mm` }} />
+            </div>
           </section>
         )
       })}
