@@ -1,9 +1,8 @@
-import { newId } from '../db/db'
-import { assetRepo, questionRepo, paperRepo, today } from '../db/repo'
-import { snapshotAsset } from './image'
-import type { Asset, ID, Paper, PaperFilters, PaperItem, Question } from '../types'
+import { getDB, newId } from '../db/db'
+import { paperRepo, today } from '../db/repo'
+import type { ID, Paper, PaperFilters, PaperItem, Question } from '../types'
 
-// ===== 组卷服务：随机不放回抽题、快照固化（R10）=====
+// ===== 组卷服务：随机不放回抽题、快照固化（R10，惰性 copy-on-delete）=====
 
 export interface BuildOptions {
   userId: ID
@@ -26,11 +25,13 @@ export async function pickRandom(pool: Question[], count: number): Promise<Quest
   return shuffled.slice(0, Math.min(count, pool.length))
 }
 
-/** 制作练习卷：所有题图复制为快照资产，源题删除不影响历史卷 */
+/** 制作练习卷：惰性快照——卷内直接引用源题资产，不复制图片；
+ *  源题彻底删除时由 hardDelete 补快照（copy-on-delete），历史卷显示不变 */
 export async function buildPaper(opts: BuildOptions): Promise<Paper> {
+  const db = await getDB()
   const questions: Question[] = []
   for (const id of opts.selectedIds) {
-    const q = await questionRepo.get(id)
+    const q = await db.get('questions', id)
     if (q) questions.push(q)
   }
   questions.sort((a, b) => (a.questionDate < b.questionDate ? -1 : 1))
@@ -38,23 +39,23 @@ export async function buildPaper(opts: BuildOptions): Promise<Paper> {
   const items: PaperItem[] = []
   for (let i = 0; i < questions.length; i++) {
     const q = questions[i]
-    const main = await assetRepo.get(q.mainAssetId)
-    if (!main) continue // 主图缺失则跳过
-    const snapMain = await snapshotAsset(main, 'processed')
-    let snapOriginal: Asset | undefined
+    // 只查存在性（getKey 只读键，不载入图片 Blob），保持“主图缺失则跳过”的行为
+    const mainExists = await db.getKey('assets', q.mainAssetId)
+    if (!mainExists) continue
+    let originalAssetId: ID | undefined
     if (opts.includeAnswer && q.originalAssetId) {
-      const orig = await assetRepo.get(q.originalAssetId)
-      if (orig) snapOriginal = await snapshotAsset(orig, 'original')
+      const origExists = await db.getKey('assets', q.originalAssetId)
+      if (origExists) originalAssetId = q.originalAssetId
     }
     items.push({
       questionId: q.id,
-      assetId: snapMain.id,
-      originalAssetId: snapOriginal?.id,
+      assetId: q.mainAssetId,
+      originalAssetId,
       title: q.title,
       order: i,
       scale: opts.defaultScale,
       blankMm: opts.defaultBlankMm,
-      includeAnswer: opts.includeAnswer && !!q.originalAssetId,
+      includeAnswer: opts.includeAnswer && !!originalAssetId,
       ocrText: q.ocrText,
       useOcrText: opts.defaultUseOcrText ?? false,
     })

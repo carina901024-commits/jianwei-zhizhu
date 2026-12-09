@@ -129,8 +129,9 @@ describe('R7/R10 组卷与快照固化', () => {
     expect(over.length).toBe(5) // 自动限制在题库上限
   })
 
-  it('练习卷快照固化：源题彻底删除后历史卷不受影响', async () => {
+  it('练习卷快照固化（惰性 copy-on-delete）：源题彻底删除后历史卷不受影响', async () => {
     await createAsset('asset-x')
+    const srcBefore = (await assetRepo.get('asset-x'))!.blob.size
     const q = makeQuestion({ id: 'q-snap', mainAssetId: 'asset-x' })
     await questionRepo.put(q)
     const paper = await buildPaper({
@@ -139,13 +140,16 @@ describe('R7/R10 组卷与快照固化', () => {
       defaultScale: 0.85, defaultBlankMm: 0, includeAnswer: false,
     })
     expect(paper.items.length).toBe(1)
-    expect(paper.items[0].assetId).not.toBe('asset-x') // 快照复制了资产
+    expect(paper.items[0].assetId).toBe('asset-x') // 组卷零复制，直接引用源图
 
     await questionRepo.hardDelete('q-snap') // 彻底删除源题
     expect(await questionRepo.get('q-snap')).toBeUndefined()
-    const snapAsset = await assetRepo.get(paper.items[0].assetId)
-    expect(snapAsset).toBeDefined() // 快照资产仍在
-    expect((await paperRepo.get(paper.id))!.items.length).toBe(1)
+    expect(await assetRepo.get('asset-x')).toBeUndefined() // 源资产已删
+    const item = (await paperRepo.get(paper.id))!.items[0]
+    expect(item.assetId).not.toBe('asset-x') // 删除时补的快照：卷内引用已改写
+    const snap = await assetRepo.get(item.assetId)
+    expect(snap).toBeDefined() // 快照资产仍在
+    expect(snap!.blob.size).toBe(srcBefore) // 与源图逐字节等量（同一 Blob 复制）
   })
 })
 

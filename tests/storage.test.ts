@@ -344,3 +344,74 @@ describe('缩略图回填（注入假生成器）', () => {
     expect(calls).toBe(1)
   })
 })
+
+describe('练习卷惰性快照（copy-on-delete）', () => {
+  it('buildPaper 不再复制资产：卷内直接引用源题图', async () => {
+    const { buildPaper } = await import('../src/services/paper')
+    await putAsset('src-main', 1000)
+    await putAsset('src-orig', 800, 'original')
+    await questionRepo.put(makeQuestion({ id: 'q-snap2', mainAssetId: 'src-main', originalAssetId: 'src-orig' }))
+    const before = (await sumAssets()).count
+    const paper = await buildPaper({
+      userId: 'user-default', title: '卷',
+      filters: {}, selectedIds: ['q-snap2'],
+      defaultScale: 0.85, defaultBlankMm: 0, includeAnswer: true,
+    })
+    expect(paper.items).toHaveLength(1)
+    expect(paper.items[0].assetId).toBe('src-main')
+    expect(paper.items[0].originalAssetId).toBe('src-orig')
+    expect((await sumAssets()).count).toBe(before) // 组卷零复制
+  })
+
+  it('hardDelete 补快照：被两卷引用的题删除后，两卷共享同一副本、源资产已删', async () => {
+    const { buildPaper } = await import('../src/services/paper')
+    await putAsset('del-main', 1000)
+    await questionRepo.put(makeQuestion({ id: 'q-del', mainAssetId: 'del-main' }))
+    const p1 = await buildPaper({ userId: 'user-default', title: '卷一', filters: {}, selectedIds: ['q-del'], defaultScale: 0.85, defaultBlankMm: 0, includeAnswer: false })
+    const p2 = await buildPaper({ userId: 'user-default', title: '卷二', filters: {}, selectedIds: ['q-del'], defaultScale: 0.85, defaultBlankMm: 0, includeAnswer: false })
+    expect(p1.items[0].assetId).toBe('del-main')
+    expect(p2.items[0].assetId).toBe('del-main')
+    await questionRepo.hardDelete('q-del')
+    expect(await assetRepo.get('del-main')).toBeUndefined() // 源资产已删
+    const np1 = (await paperRepo.get(p1.id))!
+    const np2 = (await paperRepo.get(p2.id))!
+    const snapId = np1.items[0].assetId
+    expect(snapId).not.toBe('del-main') // 已改写到副本
+    expect(np2.items[0].assetId).toBe(snapId) // 两卷共享同一副本
+    expect(await assetRepo.get(snapId)).toBeDefined() // 副本可读
+  })
+
+  it('hardDelete 无卷引用：资产直接删除（与旧行为一致）', async () => {
+    await putAsset('plain', 1000)
+    await putAsset('plain-thumb', 200, 'thumb')
+    await questionRepo.put(makeQuestion({ id: 'q-plain', mainAssetId: 'plain', thumbAssetId: 'plain-thumb' }))
+    await questionRepo.hardDelete('q-plain')
+    expect(await assetRepo.get('plain')).toBeUndefined()
+    expect(await assetRepo.get('plain-thumb')).toBeUndefined()
+  })
+
+  it('hardDelete 含 original 的卷：原始图同样固化', async () => {
+    const { buildPaper } = await import('../src/services/paper')
+    await putAsset('ans-main', 1000)
+    await putAsset('ans-orig', 800, 'original')
+    await questionRepo.put(makeQuestion({ id: 'q-ans', mainAssetId: 'ans-main', originalAssetId: 'ans-orig' }))
+    const paper = await buildPaper({ userId: 'user-default', title: '卷', filters: {}, selectedIds: ['q-ans'], defaultScale: 0.85, defaultBlankMm: 0, includeAnswer: true })
+    await questionRepo.hardDelete('q-ans')
+    const np = (await paperRepo.get(paper.id))!
+    expect(await assetRepo.get(np.items[0].assetId)).toBeDefined()
+    expect(np.items[0].originalAssetId).not.toBe('ans-orig')
+    expect(await assetRepo.get(np.items[0].originalAssetId!)).toBeDefined()
+  })
+
+  it('源资产被其他题目引用时：不复制、卷继续引用存活资产', async () => {
+    const { buildPaper } = await import('../src/services/paper')
+    await putAsset('shared-main', 1000)
+    await questionRepo.put(makeQuestion({ id: 'q-a', mainAssetId: 'shared-main' }))
+    await questionRepo.put(makeQuestion({ id: 'q-b', mainAssetId: 'shared-main' }))
+    const paper = await buildPaper({ userId: 'user-default', title: '卷', filters: {}, selectedIds: ['q-a'], defaultScale: 0.85, defaultBlankMm: 0, includeAnswer: false })
+    await questionRepo.hardDelete('q-a')
+    const np = (await paperRepo.get(paper.id))!
+    expect(np.items[0].assetId).toBe('shared-main') // 仍被 q-b 引用 → 不复制不删
+    expect(await assetRepo.get('shared-main')).toBeDefined()
+  })
+})

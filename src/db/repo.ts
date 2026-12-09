@@ -1,7 +1,7 @@
 import dayjs from 'dayjs'
 import { getDB, newId } from './db'
 import type {
-  Asset, Box, Category, Draft, ID, Paper, PaperFilters, Question, QueueSnapshot,
+  Asset, Box, Category, Draft, ID, Paper, PaperFilters, PaperItem, Question, QueueSnapshot,
   Review, Subject, User, UserSettings, Vocab, VocabKind,
 } from '../types'
 import { DEFAULT_DAILY_REVIEW_COUNT, DEFAULT_MASTERY_THRESHOLD } from '../types'
@@ -248,28 +248,62 @@ export const questionRepo = {
     q.updatedAt = new Date().toISOString()
     await this.put(q)
   },
-  /** 彻底删除：删除题目 + 关联复习记录 + 孤立资产（历史练习卷用快照资产，不受影响） */
+  /** 彻底删除：删除题目 + 关联复习记录；仍被历史练习卷引用的题图，
+   *  先复制为快照副本并改写卷内引用（惰性快照 copy-on-delete），保证历史卷显示与删除前一致；
+   *  其余未被其他题目 / 草稿引用的资产一并清理。 */
   async hardDelete(id: ID): Promise<void> {
     const db = await getDB()
     const q = await db.get('questions', id)
     if (!q) return
     const reviews = await db.getAllFromIndex('reviews', 'by-question', id)
     const assetIds = [q.mainAssetId, q.thumbAssetId, q.originalAssetId, ...(q.auxAssetIds || [])].filter(Boolean) as ID[]
-    // 只删除未被其他题目 / 草稿 / 练习卷引用的资产
     const [allQuestions, allPapers, allDrafts] = await Promise.all([
       db.getAll('questions'), db.getAll('papers'), db.getAll('drafts'),
     ])
-    const usedAssets = new Set<ID>()
+    // 练习卷以外的引用保护集：其他题目 / 草稿（主图 / 缩略图 / 原图 / 附图同样保护）
+    const kept = new Set<ID>()
     for (const oq of allQuestions) {
       if (oq.id === id) continue
-      ;[oq.mainAssetId, oq.thumbAssetId, oq.originalAssetId, ...(oq.auxAssetIds || [])].filter(Boolean).forEach((a) => usedAssets.add(a as ID))
+      ;[oq.mainAssetId, oq.thumbAssetId, oq.originalAssetId, ...(oq.auxAssetIds || [])].filter(Boolean).forEach((a) => kept.add(a as ID))
     }
-    for (const p of allPapers) p.items.forEach((it) => { usedAssets.add(it.assetId); if (it.originalAssetId) usedAssets.add(it.originalAssetId) })
-    for (const d of allDrafts) usedAssets.add(d.sourceAssetId)
-    const tx = db.transaction(['questions', 'reviews', 'assets'], 'readwrite')
+    for (const d of allDrafts) kept.add(d.sourceAssetId)
+    // 惰性快照：卷引用的、删除后将无其他引用的源资产 → 复制一份副本（同源多卷共享），卷内引用改写到副本；
+    // 源资产仍被其他题目 / 草稿引用时保留原引用，不复制
+    const snapOf = new Map<ID, Asset>()
+    const now = new Date().toISOString()
+    const paperWrites: Paper[] = []
+    for (const p of allPapers) {
+      let changed = false
+      const items: PaperItem[] = []
+      for (const it of p.items) {
+        const next = { ...it }
+        for (const key of ['assetId', 'originalAssetId'] as const) {
+          const ref = next[key]
+          if (!ref || !assetIds.includes(ref) || kept.has(ref)) continue
+          let snap = snapOf.get(ref)
+          if (!snap) {
+            const src = await db.get('assets', ref) // 事务外读取，避免事务内 await
+            if (src) {
+              snap = { ...src, id: newId(), createdAt: now }
+              snapOf.set(ref, snap)
+            }
+          }
+          if (snap) {
+            next[key] = snap.id
+            changed = true
+          }
+        }
+        items.push(next)
+      }
+      if (changed) paperWrites.push({ ...p, items })
+    }
+    // 单事务原子写：删题 → 补快照副本 → 改写卷 → 清理无引用资产
+    const tx = db.transaction(['questions', 'reviews', 'assets', 'papers'], 'readwrite')
     await tx.objectStore('questions').delete(id)
     for (const r of reviews) await tx.objectStore('reviews').delete(r.id)
-    for (const a of assetIds) if (!usedAssets.has(a)) await tx.objectStore('assets').delete(a)
+    for (const snap of snapOf.values()) await tx.objectStore('assets').put(snap)
+    for (const p of paperWrites) await tx.objectStore('papers').put(p)
+    for (const a of assetIds) if (!kept.has(a)) await tx.objectStore('assets').delete(a)
     await tx.done
   },
 }

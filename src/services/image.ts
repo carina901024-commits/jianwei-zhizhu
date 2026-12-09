@@ -293,13 +293,6 @@ export async function makeThumbAsset(asset: Asset): Promise<Asset> {
   return canvasToAsset(canvas, 'thumb')
 }
 
-/** 复制一份资产作为练习卷快照（源题删除后历史卷不受影响） */
-export async function snapshotAsset(asset: Asset, kind: AssetKind): Promise<Asset> {
-  const copy: Asset = { ...asset, id: newId(), kind, createdAt: new Date().toISOString() }
-  await assetRepo.put(copy)
-  return copy
-}
-
 /** objectURL 管理器：统一释放，避免低端设备内存泄漏 */
 export function createURLPool() {
   const urls: string[] = []
