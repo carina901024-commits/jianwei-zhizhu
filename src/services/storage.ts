@@ -1,5 +1,13 @@
 import { getDB } from '../db/db'
-import { assetRepo, questionRepo, retargetAssetReferences } from '../db/repo'
+import {
+  applyRefIndex,
+  ASSETS_STATS_DIRTY_KEY,
+  ASSETS_STATS_KEY,
+  assetRepo,
+  buildAssetRefIndex,
+  questionRepo,
+  retargetAssetReferences,
+} from '../db/repo'
 import {
   compressAssetBlob, estimateCompressedBytes, makeThumbAsset, shouldCompress,
 } from './image'
@@ -90,9 +98,10 @@ export async function isPersistent(): Promise<boolean> {
   }
 }
 
-/** 本应用 assets store 精确统计：图片数量与 Blob 字节求和（按 kind 分组） */
-export async function sumAssets(): Promise<ByteStats> {
-  const db = await getDB()
+type AssetsDB = Awaited<ReturnType<typeof getDB>>
+
+/** 全量精确统计（载入全部资产记录后求和；仅在缓存缺失或脏标记置位时执行） */
+async function computeAssetStats(db: AssetsDB): Promise<ByteStats> {
   const all = await db.getAll('assets')
   const byKind = new Map<string, { count: number; bytes: number }>()
   let bytes = 0
@@ -114,7 +123,23 @@ export async function sumAssets(): Promise<ByteStats> {
   }
 }
 
-/** 识别未被任何题目 / 草稿 / 练习卷引用的孤儿资产（这些才是可安全删除的） */
+/** 本应用 assets 精确统计（脏标记缓存）：无写入时直接读缓存；有写入后首次调用全量重算并清脏。
+ *  数值口径不变（与全量重算一致），只是避免每次打开面板都载入全部图片记录。 */
+export async function sumAssets(): Promise<ByteStats> {
+  const db = await getDB()
+  const dirty = await db.get('meta', ASSETS_STATS_DIRTY_KEY)
+  if (!dirty?.value) {
+    const cached = await db.get('meta', ASSETS_STATS_KEY)
+    if (cached?.value) return cached.value as ByteStats
+  }
+  const stats = await computeAssetStats(db)
+  await db.put('meta', { key: ASSETS_STATS_KEY, value: stats })
+  await db.put('meta', { key: ASSETS_STATS_DIRTY_KEY, value: false })
+  return stats
+}
+
+/** 识别未被任何题目 / 草稿 / 练习卷引用的孤儿资产（这些才是可安全删除的）。
+ *  资产 id 集用 getAllKeys 只读键不载 Blob；孤儿详情（bytes/kind）逐条读取（孤儿通常少量）。 */
 export async function findOrphanAssets(): Promise<{ id: string; bytes: number; kind: string }[]> {
   const db = await getDB()
   const used = new Set<string>()
@@ -131,14 +156,17 @@ export async function findOrphanAssets(): Promise<{ id: string; bytes: number; k
       if (it.originalAssetId) used.add(it.originalAssetId)
     }
   }
-  const all = await db.getAll('assets')
-  return all
-    .filter((a) => !used.has(a.id))
-    .map((a) => ({
-      id: a.id,
-      bytes: a.blob instanceof Blob ? a.blob.size : (a.blob as unknown as ArrayBuffer).byteLength,
-      kind: (a.kind as string) || 'other',
-    }))
+  const allIds = await db.getAllKeys('assets')
+  const orphans: { id: string; bytes: number; kind: string }[] = []
+  for (const id of allIds) {
+    if (used.has(id)) continue
+    const a = await db.get('assets', id)
+    const size = a
+      ? (a.bytes ?? (a.blob instanceof Blob ? a.blob.size : (a.blob as unknown as ArrayBuffer).byteLength))
+      : 0
+    orphans.push({ id, bytes: size, kind: (a?.kind as string) || 'other' })
+  }
+  return orphans
 }
 
 /** 删除前再次核对引用（防御并发新增），逐个删除并汇报 */
@@ -264,6 +292,10 @@ export async function compressBatch(
   const summary: CompressSummary = { total: ids.length, success: 0, skipped: 0, failed: 0, savedBytes: 0, failures: [] }
   const removedOld: string[] = []
   let done = 0
+  // 反向索引：一次全量读取（题目/卷/草稿，不含 Blob），循环只收集 pairs，结尾一次性定点改写
+  // 复杂度 O(资产数 × 全库) → O(全库 + 资产数)；单资产仍走逐资产 retarget，行为一致
+  const refIndex = ids.length > 1 ? await buildAssetRefIndex() : null
+  const pairs = new Map<ID, ID>()
 
   for (const id of ids) {
     try {
@@ -285,7 +317,7 @@ export async function compressBatch(
           createdAt: new Date().toISOString(),
         }
         await assetRepo.put(newAsset)
-        await retargetAssetReferences(id, newAsset.id)
+        pairs.set(id, newAsset.id)
         summary.success += 1
         summary.savedBytes += oldSize - newSize
         if (!opts.keepOriginal) removedOld.push(id)
@@ -298,6 +330,11 @@ export async function compressBatch(
     hooks.onProgress?.({ done, total: ids.length })
   }
 
+  // 引用改写：批量（≥2 个资产）走反向索引一次改写；单个走逐资产 retarget（行为一致）
+  if (pairs.size > 0) {
+    if (refIndex) await applyRefIndex(refIndex, pairs)
+    else for (const [oldId, newId] of pairs) await retargetAssetReferences(oldId, newId)
+  }
   // keepOriginal=false：压缩完成后统一清理旧资产（删除前再次核对引用，防止误删仍被引用的图）
   if (removedOld.length > 0) await deleteOrphans(removedOld)
   return summary

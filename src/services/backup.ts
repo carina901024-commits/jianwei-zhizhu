@@ -1,5 +1,5 @@
 import { getDB, newId } from '../db/db'
-import { assetRepo, getSettings } from '../db/repo'
+import { ASSETS_STATS_DIRTY_KEY, assetRepo, getSettings } from '../db/repo'
 import type { ID } from '../types'
 
 // ===== 数据管理：导出（含 base64 图片的完整备份）/ 导入（按 ID 合并）/ 清空 =====
@@ -114,7 +114,7 @@ export async function importUserData(json: string, currentUserId: ID): Promise<{
   const ownerFilter = <T extends { userId?: string }>(list: T[]): T[] =>
     list.filter((x) => !x.userId || x.userId === currentUserId)
 
-  const tx = db.transaction(['users', 'subjects', 'categories', 'questions', 'reviews', 'assets', 'papers', 'settings', 'drafts'], 'readwrite')
+  const tx = db.transaction(['users', 'subjects', 'categories', 'questions', 'reviews', 'assets', 'papers', 'settings', 'drafts', 'meta'], 'readwrite')
 
   for (const s of data.subjects ?? []) await tx.objectStore('subjects').put(s as never)
   for (const u of data.users ?? []) {
@@ -136,6 +136,8 @@ export async function importUserData(json: string, currentUserId: ID): Promise<{
   for (const p of withOwner(data.papers ?? [])) await tx.objectStore('papers').put({ ...p, userId: currentUserId } as never)
   for (const d of withOwner(data.drafts ?? [])) await tx.objectStore('drafts').put({ ...d, userId: currentUserId } as never)
   for (const s of data.settings ?? []) await tx.objectStore('settings').put({ ...(s as object), userId: currentUserId } as never)
+  // 导入改动了资产集合 → 置统计脏标记（下次 sumAssets 重算）
+  await tx.objectStore('meta').put({ key: ASSETS_STATS_DIRTY_KEY, value: true })
   await tx.done
 
   return { imported: (data.questions ?? []).length, skipped: false }
@@ -167,6 +169,8 @@ export async function clearUserData(userId: ID): Promise<void> {
     if (String(cursor.key).startsWith(`queue:${userId}:`)) await cursor.delete()
     cursor = await cursor.continue()
   }
+  // 清空改动了资产集合 → 置统计脏标记
+  await tx.objectStore('meta').put({ key: ASSETS_STATS_DIRTY_KEY, value: true })
   await tx.done
   // 重置偏好
   const { saveSettings } = await import('../db/repo')

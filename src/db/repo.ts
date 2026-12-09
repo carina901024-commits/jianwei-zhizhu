@@ -100,6 +100,10 @@ export const vocabRepo = {
 }
 
 // ---------- assets ----------
+
+// 统计缓存键：sumAssets 脏标记缓存（资产写入时置脏，读取时重算并清脏）
+export const ASSETS_STATS_KEY = 'assets-stats:v1'
+export const ASSETS_STATS_DIRTY_KEY = 'assets-stats-dirty:v1'
 // 兼容性关键点：部分手机浏览器（iOS Safari / 安卓 WebView）无法直接把 Blob 存入 IndexedDB
 //（报 "Error preparing Blob/File data..."），因此入库前统一转 ArrayBuffer，读取时还原 Blob
 export const assetRepo = {
@@ -109,11 +113,16 @@ export const assetRepo = {
     return { ...a, blob: unwrapAssetBlob(a) }
   },
   async put(a: Asset): Promise<void> {
+    const db = await getDB()
     const blob = a.blob instanceof Blob ? a.blob : new Blob([a.blob as unknown as ArrayBuffer], { type: a.mime })
     // Blob → ArrayBuffer：规避 Safari / WebView 的 Blob 存储限制
     const data = await blob.arrayBuffer()
     try {
-      await (await getDB()).put('assets', { ...a, blob: data as unknown as Blob })
+      // 同事务登记 bytes 与统计脏标记：bytes 供统计/孤儿扫描免载 Blob；脏标记保证 sumAssets 下次重算
+      const tx = db.transaction(['assets', 'meta'], 'readwrite')
+      await tx.objectStore('assets').put({ ...a, blob: data as unknown as Blob, bytes: data.byteLength })
+      await tx.objectStore('meta').put({ key: ASSETS_STATS_DIRTY_KEY, value: true })
+      await tx.done
     } catch (e) {
       // 配额不足：包装为带明确建议的错误，不覆盖不清空旧数据，由上层 UI 展示
       const err = e as { name?: string; code?: number }
@@ -124,7 +133,11 @@ export const assetRepo = {
     }
   },
   async delete(id: ID): Promise<void> {
-    await (await getDB()).delete('assets', id)
+    const db = await getDB()
+    const tx = db.transaction(['assets', 'meta'], 'readwrite')
+    await tx.objectStore('assets').delete(id)
+    await tx.objectStore('meta').put({ key: ASSETS_STATS_DIRTY_KEY, value: true })
+    await tx.done
   },
 }
 
@@ -184,6 +197,77 @@ export async function retargetAssetReferences(oldId: string, newId: string): Pro
     }
     dcursor = await dcursor.continue()
   }
+  await tx.done
+  return refs
+}
+
+// ===== 批量引用改写：反向索引一次全量读取 + 定点改写（替代逐资产全库扫描） =====
+
+export interface AssetRefIndex {
+  questions: Question[]
+  papers: Paper[]
+  drafts: Draft[]
+}
+
+/** 一次全量读取引用资产的三张表（均不含 Blob，体量小）供 applyRefIndex 批量改写 */
+export async function buildAssetRefIndex(): Promise<AssetRefIndex> {
+  const db = await getDB()
+  const [questions, papers, drafts] = await Promise.all([
+    db.getAll('questions'), db.getAll('papers'), db.getAll('drafts'),
+  ])
+  return { questions, papers, drafts }
+}
+
+/** 按 pairs（旧资产 id → 新资产 id）定点改写索引内全部引用并回写；返回改写的引用数。
+ *  改写规则与 retargetAssetReferences 一致（含计数口径），只是批量一次回写。 */
+export async function applyRefIndex(idx: AssetRefIndex, pairs: Map<ID, ID>): Promise<number> {
+  const touch = (id?: string) => (id !== undefined && pairs.has(id) ? pairs.get(id)! : id)
+  let refs = 0
+  const qWrites: Question[] = []
+  for (const q of idx.questions) {
+    const nextMain = touch(q.mainAssetId)
+    const nextOrig = touch(q.originalAssetId)
+    const prevAux = q.auxAssetIds ?? []
+    const nextAux = prevAux.map((a) => touch(a))
+    const changed = nextMain !== q.mainAssetId
+      || nextOrig !== q.originalAssetId
+      || nextAux.some((a, k) => a !== prevAux[k])
+    if (changed) {
+      if (nextMain !== q.mainAssetId) refs += 1
+      if (nextOrig !== q.originalAssetId) refs += 1
+      for (let k = 0; k < nextAux.length; k++) if (nextAux[k] !== prevAux[k]) refs += 1
+      qWrites.push({
+        ...q,
+        mainAssetId: nextMain as string,
+        originalAssetId: nextOrig,
+        auxAssetIds: nextAux as string[],
+        updatedAt: new Date().toISOString(),
+      })
+    }
+  }
+  const pWrites: Paper[] = []
+  for (const p of idx.papers) {
+    let changed = false
+    const items = p.items.map((it) => {
+      const next = { ...it }
+      if (next.assetId && pairs.has(next.assetId)) { next.assetId = pairs.get(next.assetId)!; changed = true; refs += 1 }
+      if (next.originalAssetId && pairs.has(next.originalAssetId)) { next.originalAssetId = pairs.get(next.originalAssetId)!; changed = true; refs += 1 }
+      return next
+    })
+    if (changed) pWrites.push({ ...p, items })
+  }
+  const dWrites: Draft[] = []
+  for (const d of idx.drafts) {
+    if (pairs.has(d.sourceAssetId)) {
+      refs += 1
+      dWrites.push({ ...d, sourceAssetId: pairs.get(d.sourceAssetId)! })
+    }
+  }
+  const db = await getDB()
+  const tx = db.transaction(['questions', 'papers', 'drafts'], 'readwrite')
+  for (const q of qWrites) await tx.objectStore('questions').put(q)
+  for (const p of pWrites) await tx.objectStore('papers').put(p)
+  for (const d of dWrites) await tx.objectStore('drafts').put(d)
   await tx.done
   return refs
 }
@@ -297,13 +381,14 @@ export const questionRepo = {
       }
       if (changed) paperWrites.push({ ...p, items })
     }
-    // 单事务原子写：删题 → 补快照副本 → 改写卷 → 清理无引用资产
-    const tx = db.transaction(['questions', 'reviews', 'assets', 'papers'], 'readwrite')
+    // 单事务原子写：删题 → 补快照副本 → 改写卷 → 清理无引用资产 → 置统计脏标记
+    const tx = db.transaction(['questions', 'reviews', 'assets', 'papers', 'meta'], 'readwrite')
     await tx.objectStore('questions').delete(id)
     for (const r of reviews) await tx.objectStore('reviews').delete(r.id)
     for (const snap of snapOf.values()) await tx.objectStore('assets').put(snap)
     for (const p of paperWrites) await tx.objectStore('papers').put(p)
     for (const a of assetIds) if (!kept.has(a)) await tx.objectStore('assets').delete(a)
+    await tx.objectStore('meta').put({ key: ASSETS_STATS_DIRTY_KEY, value: true })
     await tx.done
   },
 }

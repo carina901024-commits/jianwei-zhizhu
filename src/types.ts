@@ -71,6 +71,7 @@ export interface Asset {
   height: number
   mime: string
   kind: AssetKind
+  bytes?: number // Blob 字节数（写入时登记，统计/孤儿扫描免载 Blob）
   createdAt: string
 }
 

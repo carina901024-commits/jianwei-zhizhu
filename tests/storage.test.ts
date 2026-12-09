@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 import { __resetDBForTest, seedDB } from '../src/db/db'
 import {
-  assetRepo, categoryRepo, paperRepo, questionRepo, retargetAssetReferences, today,
+  applyRefIndex, assetRepo, buildAssetRefIndex, categoryRepo, paperRepo, questionRepo, retargetAssetReferences, today,
 } from '../src/db/repo'
 import {
   compressBatch, compressCandidates, deleteOrphans, describeStorageError,
@@ -413,5 +413,77 @@ describe('练习卷惰性快照（copy-on-delete）', () => {
     const np = (await paperRepo.get(paper.id))!
     expect(np.items[0].assetId).toBe('shared-main') // 仍被 q-b 引用 → 不复制不删
     expect(await assetRepo.get('shared-main')).toBeDefined()
+  })
+})
+
+describe('批量引用改写与统计缓存（反向索引 + 脏标记）', () => {
+  it('applyRefIndex 批量改写：状态正确、计数逐字段、未涉及引用不动', async () => {
+    await putAsset('old-1', 1000)
+    await putAsset('old-2', 800)
+    await putAsset('new-1', 500)
+    await putAsset('new-2', 400)
+    await putAsset('other', 100)
+    await questionRepo.put(makeQuestion({ id: 'q1', mainAssetId: 'old-1', auxAssetIds: ['old-2', 'other'] }))
+    await questionRepo.put(makeQuestion({ id: 'q2', originalAssetId: 'old-1' }))
+    await paperRepo.put({
+      id: 'p1', userId: 'user-default', title: '卷', createdAt: new Date().toISOString(),
+      filters: {}, layout: { defaultScale: 0.85, defaultBlankMm: 0, includeAnswer: false },
+      items: [
+        { questionId: 'q1', assetId: 'old-1', title: 't', order: 0, scale: 0.85, blankMm: 0, includeAnswer: false },
+        { questionId: 'q2', assetId: 'old-2', originalAssetId: 'old-1', title: 't2', order: 1, scale: 0.85, blankMm: 0, includeAnswer: true },
+      ],
+    })
+    const idx = await buildAssetRefIndex()
+    const pairs = new Map([['old-1', 'new-1'], ['old-2', 'new-2']])
+    const refs = await applyRefIndex(idx, pairs)
+    // 计数口径与 retarget 一致：题目字段（q1 主图+附图=2，q2 原图=1）+ 卷字段（3）= 6
+    expect(refs).toBe(6)
+    const q1 = (await questionRepo.get('q1'))!
+    expect(q1.mainAssetId).toBe('new-1')
+    expect(q1.auxAssetIds).toEqual(['new-2', 'other']) // 非目标引用不动
+    const q2 = (await questionRepo.get('q2'))!
+    expect(q2.originalAssetId).toBe('new-1')
+    const p1 = (await paperRepo.get('p1'))!
+    expect(p1.items[0].assetId).toBe('new-1')
+    expect(p1.items[1].assetId).toBe('new-2')
+    expect(p1.items[1].originalAssetId).toBe('new-1')
+    // 旧资产已无引用 → 孤儿扫描（getAllKeys 版）可发现，bytes 取登记值
+    const orphans = await findOrphanAssets()
+    expect(orphans.some((o) => o.id === 'old-1')).toBe(true)
+    expect(orphans.some((o) => o.id === 'new-1')).toBe(false)
+    expect(orphans.find((o) => o.id === 'old-1')!.bytes).toBe(1000)
+  })
+
+  it('sumAssets 脏标记缓存：写入后重算、无写入复用、删除后重算', async () => {
+    await putAsset('s1', 1000)
+    const a = await sumAssets()
+    expect(a.count).toBe(1)
+    expect(a.bytes).toBe(1000)
+    await putAsset('s2', 500)
+    const b = await sumAssets() // 脏 → 全量重算
+    expect(b.count).toBe(2)
+    expect(b.bytes).toBe(1500)
+    const c = await sumAssets() // 干净 → 缓存复用
+    expect(c.bytes).toBe(1500)
+    await assetRepo.delete('s2')
+    const d = await sumAssets()
+    expect(d.count).toBe(1)
+    expect(d.bytes).toBe(1000)
+  })
+
+  it('hardDelete / 导入 / 清空都会置脏，统计不出现陈旧值', async () => {
+    const { exportUserData, importUserData, clearUserData } = await import('../src/services/backup')
+    await putAsset('bk-1', 900)
+    await questionRepo.put(makeQuestion({ id: 'q-bk2', mainAssetId: 'bk-1' }))
+    await sumAssets() // 预热缓存
+    await questionRepo.hardDelete('q-bk2')
+    expect((await sumAssets()).count).toBe(0) // hardDelete 置脏 → 重算
+    await putAsset('bk-2', 700)
+    await questionRepo.put(makeQuestion({ id: 'q-bk3', mainAssetId: 'bk-2' }))
+    const json = await exportUserData('user-default')
+    await clearUserData('user-default')
+    expect((await sumAssets()).count).toBe(0) // 清空置脏 → 重算
+    await importUserData(json, 'user-default')
+    expect((await sumAssets()).count).toBe(1) // 导入置脏 → 重算
   })
 })
