@@ -225,7 +225,7 @@ function QuestionCard({ q, onClick, onChanged, showTrash, selectMode, checked, o
       {selectMode && (
         <span className={`q-check${checked ? ' on' : ''}`} aria-hidden={!checked}>{checked ? '✓' : ''}</span>
       )}
-      <AssetImage assetId={q.mainAssetId} className={`q-thumb${isGrid ? ' sq' : ''}`} alt={q.title} />
+      <AssetImage assetId={q.thumbAssetId ?? q.mainAssetId} className={`q-thumb${isGrid ? ' sq' : ''}`} alt={q.title} />
       <div className="q-info">
         <div className="q-title">{q.title}</div>
         <div className="q-meta">

@@ -592,7 +592,7 @@ export function CropEditor() {
   }
 
   // ===== 烘焙当前选中框 → processed / thumb / original 资产 =====
-  async function bakeCurrentAssets(): Promise<{ processedAssetId: ID; answerErased: boolean }> {
+  async function bakeCurrentAssets(): Promise<{ processedAssetId: ID; thumbAssetId: ID; answerErased: boolean }> {
     const i = selectedRef.current
     const work = worksRef.current[i]
     const composed = composedRef.current!
@@ -617,7 +617,7 @@ export function CropEditor() {
     await assetRepo.put(processedAsset)
     const thumb = await makeThumbAsset(processedAsset)
     await assetRepo.put(thumb)
-    return { processedAssetId: processedAsset.id, answerErased: work.edit.strokeIndex > 0 }
+    return { processedAssetId: processedAsset.id, thumbAssetId: thumb.id, answerErased: work.edit.strokeIndex > 0 }
   }
 
   // ===== 保存当前选中的题（source 模式） =====
@@ -626,7 +626,7 @@ export function CropEditor() {
     if (!subjectId) { appAlert('学科必选'); return }
     setSaving(true)
     try {
-      const { processedAssetId, answerErased } = await bakeCurrentAssets()
+      const { processedAssetId, thumbAssetId, answerErased } = await bakeCurrentAssets()
       const now = new Date().toISOString()
       // 原始未擦除图落库（原图对照 / 导出原始答案）
       let originalAssetId: ID | undefined
@@ -657,6 +657,7 @@ export function CropEditor() {
         reviewCount: 0,
         nextReviewAt: today(), // R2：新题入库即进入待复习
         mainAssetId: processedAssetId,
+        thumbAssetId,
         originalAssetId,
         auxAssetIds: [],
         answerErased,
@@ -693,7 +694,7 @@ export function CropEditor() {
       for (let i = 0; i < boxes.length; i++) {
         setSelected(i)
         await rebuildForSelection(i)
-        const { processedAssetId, answerErased } = await bakeCurrentAssetsAt(i)
+        const { processedAssetId, thumbAssetId, answerErased } = await bakeCurrentAssetsAt(i)
         const work = worksRef.current[i]
         let title = effectiveTitle(i)
         while (usedTitles.has(title)) title = `${title}.${usedTitles.size}` // 同分钟批量保存时去重
@@ -725,6 +726,7 @@ export function CropEditor() {
           reviewCount: 0,
           nextReviewAt: today(),
           mainAssetId: processedAssetId,
+          thumbAssetId,
           originalAssetId,
           auxAssetIds: [],
           answerErased,
@@ -747,7 +749,7 @@ export function CropEditor() {
   }
 
   /** 按指定框烘焙资产（saveAll 用） */
-  async function bakeCurrentAssetsAt(i: number): Promise<{ processedAssetId: ID; answerErased: boolean }> {
+  async function bakeCurrentAssetsAt(i: number): Promise<{ processedAssetId: ID; thumbAssetId: ID; answerErased: boolean }> {
     const work = worksRef.current[i]
     const composed = composedRef.current!
     const display = displayRef.current!
@@ -771,7 +773,7 @@ export function CropEditor() {
     await assetRepo.put(processedAsset)
     const thumb = await makeThumbAsset(processedAsset)
     await assetRepo.put(thumb)
-    return { processedAssetId: processedAsset.id, answerErased: work.edit.strokeIndex > 0 }
+    return { processedAssetId: processedAsset.id, thumbAssetId: thumb.id, answerErased: work.edit.strokeIndex > 0 }
   }
 
   // ===== 重新加工模式保存：替换主图 =====
@@ -780,9 +782,13 @@ export function CropEditor() {
     if (!subjectId) { appAlert('学科必选'); return }
     setSaving(true)
     try {
-      const { processedAssetId, answerErased } = await bakeCurrentAssets()
+      const { processedAssetId, thumbAssetId, answerErased } = await bakeCurrentAssets()
       const q = editingQuestionRef.current!
+      const oldThumbId = q.thumbAssetId
       q.mainAssetId = processedAssetId
+      q.thumbAssetId = thumbAssetId
+      // 旧缩略图不再被引用，直接清理（避免孤儿堆积）
+      if (oldThumbId && oldThumbId !== thumbAssetId) await assetRepo.delete(oldThumbId)
       q.answerErased = q.answerErased || answerErased
       const s = setRef.current
       q.title = selWork.title.trim() || q.title

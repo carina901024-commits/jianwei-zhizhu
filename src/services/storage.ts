@@ -1,10 +1,10 @@
 import { getDB } from '../db/db'
 import { assetRepo, questionRepo, retargetAssetReferences } from '../db/repo'
 import {
-  compressAssetBlob, estimateCompressedBytes, shouldCompress,
+  compressAssetBlob, estimateCompressedBytes, makeThumbAsset, shouldCompress,
 } from './image'
 import type { CompressOptions } from './image'
-import type { AssetKind } from '../types'
+import type { Asset, AssetKind, ID } from '../types'
 
 // ===== 存储占用估算 与 图片体积管理 =====
 // 数值口径区分：
@@ -120,6 +120,7 @@ export async function findOrphanAssets(): Promise<{ id: string; bytes: number; k
   const used = new Set<string>()
   for (const q of await db.getAll('questions')) {
     if (q.mainAssetId) used.add(q.mainAssetId)
+    if (q.thumbAssetId) used.add(q.thumbAssetId)
     if (q.originalAssetId) used.add(q.originalAssetId)
     for (const a of q.auxAssetIds ?? []) used.add(a)
   }
@@ -146,6 +147,7 @@ export async function deleteOrphans(ids: string[], onProgress?: (done: number, t
   const used = new Set<string>()
   for (const q of await db.getAll('questions')) {
     if (q.mainAssetId) used.add(q.mainAssetId)
+    if (q.thumbAssetId) used.add(q.thumbAssetId)
     if (q.originalAssetId) used.add(q.originalAssetId)
     for (const a of q.auxAssetIds ?? []) used.add(a)
   }
@@ -171,6 +173,38 @@ export async function deleteOrphans(ids: string[], onProgress?: (done: number, t
   }
   void db
   return { deleted, failed }
+}
+
+// ===== 缩略图回填（旧题一次性补生成，幂等） =====
+
+export interface BackfillOptions {
+  makeThumb?: (a: Asset) => Promise<Asset>
+  onProgress?: (done: number, total: number) => void
+}
+
+/** 为缺失 thumbAssetId 的旧题补生成列表缩略图；逐题让出主线程，单题失败跳过，可重复调用 */
+export async function backfillThumbs(userId: ID, opts: BackfillOptions = {}): Promise<{ generated: number; scanned: number }> {
+  const makeThumb = opts.makeThumb ?? makeThumbAsset
+  const questions = await questionRepo.list(userId, { includeDeleted: true })
+  const targets = questions.filter((q) => !q.thumbAssetId && q.mainAssetId)
+  let generated = 0
+  for (const q of targets) {
+    try {
+      const a = await assetRepo.get(q.mainAssetId)
+      if (a) {
+        const t = await makeThumb(a)
+        await assetRepo.put(t)
+        const cur = await questionRepo.get(q.id)
+        if (cur && !cur.thumbAssetId) await questionRepo.put({ ...cur, thumbAssetId: t.id })
+        generated += 1
+      }
+    } catch {
+      // 单题失败不影响整体；下次回填自动重试
+    }
+    opts.onProgress?.(generated, targets.length)
+    await new Promise((r) => setTimeout(r, 0))
+  }
+  return { generated, scanned: targets.length }
 }
 
 // ===== 批量压缩编排 =====

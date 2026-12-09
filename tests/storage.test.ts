@@ -283,3 +283,64 @@ describe('vi 可用性（进度回调使用 stub 验证）', () => {
     expect(spy).toHaveBeenLastCalledWith({ done: 2, total: 2 })
   })
 })
+
+describe('缩略图接线（thumbAssetId 引用链）', () => {
+  it('hardDelete 清理题目缩略图资产，不影响其他题目', async () => {
+    await putAsset('m1', 1000)
+    await putAsset('t1', 300, 'thumb')
+    await putAsset('m2', 1000)
+    await putAsset('t2', 300, 'thumb')
+    await questionRepo.put(makeQuestion({ id: 'q1', mainAssetId: 'm1', thumbAssetId: 't1' }))
+    await questionRepo.put(makeQuestion({ id: 'q2', mainAssetId: 'm2', thumbAssetId: 't2' }))
+    await questionRepo.hardDelete('q1')
+    expect(await assetRepo.get('m1')).toBeUndefined()
+    expect(await assetRepo.get('t1')).toBeUndefined()
+    expect(await assetRepo.get('m2')).toBeDefined()
+    expect(await assetRepo.get('t2')).toBeDefined()
+  })
+
+  it('孤儿扫描保护缩略图引用', async () => {
+    await putAsset('m3', 1000)
+    await putAsset('t3', 300, 'thumb')
+    await putAsset('lonely-2', 500)
+    await questionRepo.put(makeQuestion({ id: 'q3', mainAssetId: 'm3', thumbAssetId: 't3' }))
+    const orphans = await findOrphanAssets()
+    expect(orphans.some((o) => o.id === 't3')).toBe(false)
+    expect(orphans.some((o) => o.id === 'lonely-2')).toBe(true)
+  })
+
+  it('备份导出包含缩略图资产，导入后可读', async () => {
+    const { exportUserData, importUserData } = await import('../src/services/backup')
+    await putAsset('m4', 800)
+    await putAsset('t4', 200, 'thumb')
+    await questionRepo.put(makeQuestion({ id: 'q4', mainAssetId: 'm4', thumbAssetId: 't4' }))
+    const json = await exportUserData('user-default')
+    expect(json).toContain('"t4"')
+    await importUserData(json, 'user-default')
+    expect(await assetRepo.get('t4')).toBeDefined()
+  })
+})
+
+describe('缩略图回填（注入假生成器）', () => {
+  it('只为缺失 thumb 的旧题生成，幂等可重跑', async () => {
+    await putAsset('old-main', 1000)
+    await questionRepo.put(makeQuestion({ id: 'q-old', mainAssetId: 'old-main' }))
+    const { backfillThumbs } = await import('../src/services/storage')
+    let calls = 0
+    const r1 = await backfillThumbs('user-default', {
+      makeThumb: async () => {
+        calls += 1
+        return {
+          id: `thumb-gen-${calls}`, blob: new Blob([new Uint8Array(50)]), width: 480, height: 360,
+          mime: 'image/jpeg', kind: 'thumb' as never, createdAt: new Date().toISOString(),
+        }
+      },
+    })
+    expect(r1.generated).toBe(1)
+    expect((await questionRepo.get('q-old'))!.thumbAssetId).toBe('thumb-gen-1')
+    expect(await assetRepo.get('thumb-gen-1')).toBeDefined()
+    const r2 = await backfillThumbs('user-default', { makeThumb: async () => { calls += 1; throw new Error('不应再生成') } })
+    expect(r2.generated).toBe(0)
+    expect(calls).toBe(1)
+  })
+})

@@ -3,6 +3,7 @@ import {
   categoryRepo, getSettings, saveSettings, subjectRepo, userRepo, vocabRepo,
 } from '../db/repo'
 import { seedDB } from '../db/db'
+import { backfillThumbs } from '../services/storage'
 import type { Category, Subject, User, UserSettings, Vocab } from '../types'
 
 // ===== 全局状态：当前用户、学科、分类、标签库、偏好 =====
@@ -40,6 +41,16 @@ export const useAppStore = create<AppState>((set, get) => ({
     await seedDB()
     await get().refresh()
     set({ ready: true })
+    // 旧题缩略图回填：后台幂等任务（已有 thumb 的跳过；失败静默，下次启动重试）
+    const user = get().user
+    if (user && typeof window !== 'undefined') {
+      const idle = (cb: () => void) => {
+        const w = window as unknown as { requestIdleCallback?: (cb: () => void) => unknown }
+        if (typeof w.requestIdleCallback === 'function') w.requestIdleCallback(cb)
+        else setTimeout(cb, 2000)
+      }
+      idle(() => { void backfillThumbs(user.id).catch(() => {}) })
+    }
   },
 
   async refresh() {

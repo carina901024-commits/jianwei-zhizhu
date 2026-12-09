@@ -42,6 +42,7 @@ export interface Question {
   lastReviewedAt?: string
   nextReviewAt: string // YYYY-MM-DD，到期日
   mainAssetId: ID
+  thumbAssetId?: ID // 列表缩略图资产（480px），缺失时回退主图
   originalAssetId?: ID // 原始未擦除裁剪图，用于对照 / 导出原始答案
   auxAssetIds: ID[] // 附图，最多 3 张
   answerErased: boolean // 是否做过擦除

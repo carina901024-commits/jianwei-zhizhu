@@ -52,7 +52,7 @@ export async function exportUserData(userId: ID): Promise<string> {
 
   const assetIds = new Set<string>()
   for (const q of questions) {
-    ;[q.mainAssetId, q.originalAssetId, ...(q.auxAssetIds || [])].filter(Boolean).forEach((a) => assetIds.add(a as string))
+    ;[q.mainAssetId, q.thumbAssetId, q.originalAssetId, ...(q.auxAssetIds || [])].filter(Boolean).forEach((a) => assetIds.add(a as string))
   }
   const assets: BackupData['assets'] = []
   const exportAsset = async (id: string) => {
@@ -149,7 +149,7 @@ export async function clearUserData(userId: ID): Promise<void> {
   ])
   const assetIds = new Set<string>()
   for (const q of questions.filter((q) => q.userId === userId)) {
-    ;[q.mainAssetId, q.originalAssetId, ...(q.auxAssetIds || [])].filter(Boolean).forEach((a) => assetIds.add(a as string))
+    ;[q.mainAssetId, q.thumbAssetId, q.originalAssetId, ...(q.auxAssetIds || [])].filter(Boolean).forEach((a) => assetIds.add(a as string))
   }
   for (const p of papers.filter((p) => p.userId === userId)) {
     for (const it of p.items) { assetIds.add(it.assetId); if (it.originalAssetId) assetIds.add(it.originalAssetId) }

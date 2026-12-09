@@ -254,7 +254,7 @@ export const questionRepo = {
     const q = await db.get('questions', id)
     if (!q) return
     const reviews = await db.getAllFromIndex('reviews', 'by-question', id)
-    const assetIds = [q.mainAssetId, q.originalAssetId, ...(q.auxAssetIds || [])].filter(Boolean) as ID[]
+    const assetIds = [q.mainAssetId, q.thumbAssetId, q.originalAssetId, ...(q.auxAssetIds || [])].filter(Boolean) as ID[]
     // 只删除未被其他题目 / 草稿 / 练习卷引用的资产
     const [allQuestions, allPapers, allDrafts] = await Promise.all([
       db.getAll('questions'), db.getAll('papers'), db.getAll('drafts'),
@@ -262,7 +262,7 @@ export const questionRepo = {
     const usedAssets = new Set<ID>()
     for (const oq of allQuestions) {
       if (oq.id === id) continue
-      ;[oq.mainAssetId, oq.originalAssetId, ...(oq.auxAssetIds || [])].filter(Boolean).forEach((a) => usedAssets.add(a as ID))
+      ;[oq.mainAssetId, oq.thumbAssetId, oq.originalAssetId, ...(oq.auxAssetIds || [])].filter(Boolean).forEach((a) => usedAssets.add(a as ID))
     }
     for (const p of allPapers) p.items.forEach((it) => { usedAssets.add(it.assetId); if (it.originalAssetId) usedAssets.add(it.originalAssetId) })
     for (const d of allDrafts) usedAssets.add(d.sourceAssetId)

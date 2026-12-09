@@ -166,7 +166,7 @@ export function PapersNew() {
               {manualList.map((q) => (
                 <label key={q.id} className={`pick-item${selectedIds.has(q.id) ? ' checked' : ''}`}>
                   <input type="checkbox" checked={selectedIds.has(q.id)} onChange={() => toggleSelect(q.id)} />
-                  <AssetImage assetId={q.mainAssetId} className="pick-thumb" />
+                  <AssetImage assetId={q.thumbAssetId ?? q.mainAssetId} className="pick-thumb" />
                   <span>{q.title}</span>
                 </label>
               ))}
