@@ -12,13 +12,17 @@ import type { Question } from '../types'
 type StatusFilter = 'all' | 'learning' | 'mastered' | 'trash'
 
 export function Home() {
-  const { user, subjects, vocabs } = useAppStore()
+  const { user, subjects, vocabs, categories } = useAppStore()
   const [questions, setQuestions] = useState<Question[]>([])
   const [subjectId, setSubjectId] = useState<string>('')
   const [qtypeId, setQtypeId] = useState<string>('')
   const [reasonId, setReasonId] = useState<string>('')
+  const [gradeId, setGradeId] = useState<string>('')
+  const [categoryId, setCategoryId] = useState<string>('')
   const qtypes = vocabs.filter((v) => v.kind === 'qtype')
   const reasons = vocabs.filter((v) => v.kind === 'reason')
+  const grades = vocabs.filter((v) => v.kind === 'grade')
+  const subjCats = categories.filter((c) => c.subjectId === subjectId)
   const [sp] = useSearchParams()
   const statusParam = sp.get('status') as StatusFilter | null
   const [status, setStatus] = useState<StatusFilter>(statusParam ?? 'all')
@@ -47,18 +51,20 @@ export function Home() {
     } else {
       setQuestions(await questionRepo.list(user.id, {
         subjectId: subjectId || undefined,
+        categoryId: categoryId || undefined,
+        gradeId: gradeId || undefined,
         questionTypeId: qtypeId || undefined,
         errorReasonId: reasonId || undefined,
         status,
         search: search.trim() || undefined,
       }))
     }
-  }, [user, subjectId, qtypeId, reasonId, status, search])
+  }, [user, subjectId, categoryId, gradeId, qtypeId, reasonId, status, search])
 
   useEffect(() => { load() }, [load])
 
   // 切换视图时退出批量模式
-  useEffect(() => { exitSelect() }, [status, subjectId, qtypeId, reasonId, search])
+  useEffect(() => { exitSelect() }, [status, subjectId, categoryId, gradeId, qtypeId, reasonId, search])
 
   const stats = useMemo(() => {
     const learning = questions.filter((q) => q.status === 'learning' && !q.deletedAt).length
@@ -127,13 +133,30 @@ export function Home() {
       )}
 
       <div className="chip-row">
-        <button className={`chip${subjectId === '' ? ' active' : ''}`} onClick={() => setSubjectId('')}>全部学科</button>
+        <button className={`chip${subjectId === '' ? ' active' : ''}`} onClick={() => { setSubjectId(''); setCategoryId('') }}>全部学科</button>
         {subjects.map((s) => (
-          <button key={s.id} className={`chip${subjectId === s.id ? ' active' : ''}`} onClick={() => setSubjectId(s.id)}>
+          <button key={s.id} className={`chip${subjectId === s.id ? ' active' : ''}`} onClick={() => { setSubjectId(s.id); setCategoryId('') }}>
             {s.name}
           </button>
         ))}
       </div>
+
+      {subjCats.length > 0 && (
+        <div className="chip-row">
+          <button className={`chip${categoryId === '' ? ' active' : ''}`} onClick={() => setCategoryId('')}>全部分类</button>
+          {subjCats.map((c) => (
+            <button key={c.id} className={`chip${categoryId === c.id ? ' active' : ''}`} onClick={() => setCategoryId(c.id)}>{c.name}</button>
+          ))}
+        </div>
+      )}
+      {grades.length > 0 && (
+        <div className="chip-row">
+          <button className={`chip${gradeId === '' ? ' active' : ''}`} onClick={() => setGradeId('')}>全部年级</button>
+          {grades.map((v) => (
+            <button key={v.id} className={`chip${gradeId === v.id ? ' active' : ''}`} onClick={() => setGradeId(v.id)}>{v.name}</button>
+          ))}
+        </div>
+      )}
 
       {qtypes.length > 0 && (
         <div className="chip-row">
@@ -240,6 +263,7 @@ function QuestionCard({ q, onClick, onChanged, showTrash, selectMode, checked, o
   const category = categories.find((c) => c.id === q.categoryId)
   const qtype = vocabs.find((v) => v.kind === 'qtype' && v.id === q.questionTypeId)
   const reason = vocabs.find((v) => v.kind === 'reason' && v.id === q.errorReasonId)
+  const grade = vocabs.find((v) => v.kind === 'grade' && v.id === q.gradeId)
   const isGrid = viewMode === 'grid'
 
   return (
@@ -256,6 +280,7 @@ function QuestionCard({ q, onClick, onChanged, showTrash, selectMode, checked, o
         <div className="q-meta">
           {subject && <span className="tag" style={{ background: subject.color }}>{subject.name}</span>}
           {category && !isGrid && <span className="tag tag-soft">{category.name}</span>}
+          {grade && !isGrid && <span className="tag tag-soft">{grade.name}</span>}
           {qtype && !isGrid && <span className="tag tag-soft">{qtype.name}</span>}
           {reason && !isGrid && <span className="tag tag-soft tag-reason">{reason.name}</span>}
           {!isGrid && <span className="q-date">{q.questionDate}</span>}
