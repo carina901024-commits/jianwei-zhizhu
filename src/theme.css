@@ -483,6 +483,7 @@ img { display: block; }
   overflow: hidden;
 }
 .detail-image img { width: 100%; height: auto; }
+.detail-edit-hint { margin: 6px 2px 0; }
 .detail-head { padding: 14px 4px; }
 .detail-head h2 { margin: 0 0 8px; font-size: 19px; }
 .detail-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
@@ -677,6 +678,8 @@ img { display: block; }
 .a4-answer-box { position: relative; border: 0.4mm solid #f59e0b; border-radius: 2mm; padding: 3mm 2mm 2mm; margin-top: 1.5mm; flex: 1 1 auto; display: flex; flex-direction: column; min-height: 25mm; }
 .a4-answer-tab { position: absolute; top: -2.6mm; left: 4mm; background: #f59e0b; color: #fff; font-size: 8.5pt; line-height: 1.6; border-radius: 1.2mm; padding: 0.2mm 2.4mm; }
 .a4-answer-space { flex: 1 1 auto; width: 100%; }
+/* 「笔记」框内的错题笔记正文（错因、思路）：保留换行，长串自动折行 */
+.a4-answer-note { white-space: pre-wrap; word-break: break-word; font-size: 10pt; line-height: 1.6; color: #1f2937; margin-bottom: 1.5mm; }
 
 /* 文字备注：锚点标记显示在图片点击处；编辑框为固定屏幕底部的浮层（微信式，任意设备可见） */
 .text-note-marker {

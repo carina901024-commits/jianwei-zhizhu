@@ -51,11 +51,20 @@ function boxKey(b: Box): string {
   return `${b.x.toFixed(4)},${b.y.toFixed(4)},${b.w.toFixed(4)},${b.h.toFixed(4)}`
 }
 
-export function CropEditor() {
+/** 详情页内嵌重新加工：不跳转 /crop 页面，保存后回调刷新详情 */
+export interface EmbeddedReedit {
+  questionId: ID
+  onSaved: (q: Question) => void
+}
+
+export function CropEditor({ embedded }: { embedded?: EmbeddedReedit } = {}) {
   const [sp] = useSearchParams()
   const assetParam = sp.get('asset')
-  const questionParam = sp.get('question')
+  const questionParam = embedded?.questionId ?? sp.get('question')
   const mode: Mode = questionParam ? 'reedit' : 'source'
+  // 回调走 ref：避免父组件每次渲染传入新对象导致加载 effect 重跑
+  const embeddedRef = useRef(embedded)
+  embeddedRef.current = embedded
   const { user, subjects, categories } = useAppStore()
   const navigate = useNavigate()
 
@@ -110,6 +119,9 @@ export function CropEditor() {
   const [editingTextIdx, setEditingTextIdx] = useState<number | null>(null)
   // 键盘弹起高度（visualViewport 校正），用于把编辑框抬到键盘上方
   const [kbInset, setKbInset] = useState(0)
+  // 内嵌重新加工：题目信息表单默认收起；题图加载失败时就地提示（不跳转）
+  const [formOpen, setFormOpen] = useState(false)
+  const [loadError, setLoadError] = useState(false)
 
   // 文字模式开启期间监听视口变化：iOS 键盘不改变布局视口，需按 visualViewport 抬高编辑框
   useEffect(() => {
@@ -134,10 +146,10 @@ export function CropEditor() {
         if (!user) return
         if (isReedit) {
           const q = questionParam ? await questionRepo.get(questionParam) : undefined
-          if (!q) { navigate('/', { replace: true }); return }
+          if (!q) { if (embeddedRef.current) setLoadError(true); else navigate('/', { replace: true }); return }
           editingQuestionRef.current = q
           const baseAsset = await assetRepo.get(q.originalAssetId ?? q.mainAssetId)
-          if (!baseAsset) { navigate('/', { replace: true }); return }
+          if (!baseAsset) { if (embeddedRef.current) setLoadError(true); else navigate('/', { replace: true }); return }
           baseBlobRef.current = baseAsset.blob
           cropBlobRef.current = baseAsset.blob
           const u = URL.createObjectURL(baseAsset.blob)
@@ -187,7 +199,8 @@ export function CropEditor() {
       } catch (e) {
         console.error(e)
         appAlert('图片加载失败')
-        navigate(isReedit ? '/' : '/capture', { replace: true })
+        if (embeddedRef.current) setLoadError(true)
+        else navigate(isReedit ? '/' : '/capture', { replace: true })
       }
     }
     load()
@@ -799,10 +812,12 @@ export function CropEditor() {
       q.errorReasonId = s.errorReasonId
       q.questionDate = s.questionDate
       q.ocrText = selWork.ocrText.trim() || undefined
-      q.note = s.note.trim() || undefined
+      // 内嵌模式：笔记由详情页「笔记」区负责编辑与保存，这里不覆盖
+      if (!embeddedRef.current) q.note = s.note.trim() || undefined
       q.updatedAt = new Date().toISOString()
       await questionRepo.put(q)
-      navigate(`/questions/${q.id}`)
+      if (embeddedRef.current) embeddedRef.current.onSaved(q)
+      else navigate(`/questions/${q.id}`)
     } catch (e) {
       console.error(e)
       appAlert('保存失败，请重试')
@@ -811,6 +826,7 @@ export function CropEditor() {
     }
   }
 
+  if (loadError && embeddedRef.current) return <p className="muted small">题图加载失败，请刷新后重试</p>
   if (!ready || !user) return <div className="page-loading">加载中…</div>
 
   // ===== 统一渲染：source（大图框选 + 加工面板）/ reedit（仅加工面板） =====
@@ -948,7 +964,7 @@ export function CropEditor() {
             <label>日期</label>
             <input type="date" value={questionDate} onChange={(e) => setQuestionDate(e.target.value)} />
           </div>
-          <textarea className="note-input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="笔记（可选）：错因、思路提示…" rows={2} />
+          {!embedded && <textarea className="note-input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="笔记（可选）：错因、思路提示…" rows={2} />}
         </>
       )}
     </div>
@@ -972,7 +988,12 @@ export function CropEditor() {
         </div>
         {toolButtons}
         {textNoteSheet}
-        {editorForm}
+        {embedded && (
+          <button className="btn-ghost small" onClick={() => setFormOpen((v) => !v)}>
+            {formOpen ? '收起题目信息' : '题目信息（学科 / 分类 / 标签 / 日期 / 标题）'}
+          </button>
+        )}
+        {(!embedded || formOpen) && editorForm}
         <div className="form-row inline">
           <button className="btn-primary big" onClick={saveReedit} disabled={saving}>
             <Save size={16} /> {saving ? '保存中…' : '保存修改'}

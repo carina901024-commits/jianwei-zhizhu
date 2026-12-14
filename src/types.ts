@@ -86,6 +86,7 @@ export interface PaperItem {
   includeAnswer: boolean // 是否附原始未擦除图
   ocrText?: string // 快照固化的 OCR 题目文字
   useOcrText?: boolean // 呈现方式：true=OCR 文字，false=图片（无文字时回退图片）
+  note?: string // 快照固化的错题笔记（错因、思路），排版进「笔记」框
 }
 
 export interface PaperFilters {

@@ -57,6 +57,7 @@ export async function buildPaper(opts: BuildOptions): Promise<Paper> {
       blankMm: opts.defaultBlankMm,
       includeAnswer: opts.includeAnswer && !!originalAssetId,
       ocrText: q.ocrText,
+      note: q.note, // 笔记随卷快照（错因、思路）
       useOcrText: opts.defaultUseOcrText ?? false,
     })
   }

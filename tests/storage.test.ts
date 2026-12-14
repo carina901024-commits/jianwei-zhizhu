@@ -350,7 +350,7 @@ describe('练习卷惰性快照（copy-on-delete）', () => {
     const { buildPaper } = await import('../src/services/paper')
     await putAsset('src-main', 1000)
     await putAsset('src-orig', 800, 'original')
-    await questionRepo.put(makeQuestion({ id: 'q-snap2', mainAssetId: 'src-main', originalAssetId: 'src-orig' }))
+    await questionRepo.put(makeQuestion({ id: 'q-snap2', mainAssetId: 'src-main', originalAssetId: 'src-orig', note: '错因：抄错数字；思路：先通分再相加' }))
     const before = (await sumAssets()).count
     const paper = await buildPaper({
       userId: 'user-default', title: '卷',
@@ -360,6 +360,7 @@ describe('练习卷惰性快照（copy-on-delete）', () => {
     expect(paper.items).toHaveLength(1)
     expect(paper.items[0].assetId).toBe('src-main')
     expect(paper.items[0].originalAssetId).toBe('src-orig')
+    expect(paper.items[0].note).toBe('错因：抄错数字；思路：先通分再相加') // 笔记随卷快照，供「笔记」框排版
     expect((await sumAssets()).count).toBe(before) // 组卷零复制
   })
 
@@ -413,6 +414,26 @@ describe('练习卷惰性快照（copy-on-delete）', () => {
     const np = (await paperRepo.get(paper.id))!
     expect(np.items[0].assetId).toBe('shared-main') // 仍被 q-b 引用 → 不复制不删
     expect(await assetRepo.get('shared-main')).toBeDefined()
+  })
+
+  it('并发彻底删除同一张卷里的两道题：两处引用都改写到有效快照', async () => {
+    const { buildPaper } = await import('../src/services/paper')
+    await putAsset('c-main-a', 1000)
+    await putAsset('c-main-b', 900)
+    await questionRepo.put(makeQuestion({ id: 'q-ca', mainAssetId: 'c-main-a' }))
+    await questionRepo.put(makeQuestion({ id: 'q-cb', mainAssetId: 'c-main-b' }))
+    const paper = await buildPaper({
+      userId: 'user-default', title: '卷', filters: {}, selectedIds: ['q-ca', 'q-cb'],
+      defaultScale: 0.85, defaultBlankMm: 0, includeAnswer: false,
+    })
+    await Promise.all([questionRepo.hardDelete('q-ca'), questionRepo.hardDelete('q-cb')])
+    const items = (await paperRepo.get(paper.id))!.items
+    expect(items).toHaveLength(2)
+    for (const it of items) {
+      expect(await assetRepo.get(it.assetId)).toBeDefined() // 每处引用都能取到图，不会出现空白题图
+      expect(it.assetId).not.toBe('c-main-a')
+      expect(it.assetId).not.toBe('c-main-b')
+    }
   })
 })
 

@@ -337,12 +337,15 @@ export const questionRepo = {
    *  其余未被其他题目 / 草稿引用的资产一并清理。 */
   async hardDelete(id: ID): Promise<void> {
     const db = await getDB()
-    const q = await db.get('questions', id)
-    if (!q) return
-    const reviews = await db.getAllFromIndex('reviews', 'by-question', id)
+    // 读与写放在同一个事务：读到的引用关系与写入保持一致（并发删除 / 并发新增引用不会互相覆盖）。
+    // 事务内只 await IndexedDB 请求（无图片解码等外部异步操作），事务保持活跃
+    const tx = db.transaction(['questions', 'reviews', 'assets', 'papers', 'drafts', 'meta'], 'readwrite')
+    const q = await tx.objectStore('questions').get(id)
+    if (!q) return // 无待处理请求，空事务自动结束
+    const reviews = await tx.objectStore('reviews').index('by-question').getAll(id)
     const assetIds = [q.mainAssetId, q.thumbAssetId, q.originalAssetId, ...(q.auxAssetIds || [])].filter(Boolean) as ID[]
     const [allQuestions, allPapers, allDrafts] = await Promise.all([
-      db.getAll('questions'), db.getAll('papers'), db.getAll('drafts'),
+      tx.objectStore('questions').getAll(), tx.objectStore('papers').getAll(), tx.objectStore('drafts').getAll(),
     ])
     // 练习卷以外的引用保护集：其他题目 / 草稿（主图 / 缩略图 / 原图 / 附图同样保护）
     const kept = new Set<ID>()
@@ -366,7 +369,7 @@ export const questionRepo = {
           if (!ref || !assetIds.includes(ref) || kept.has(ref)) continue
           let snap = snapOf.get(ref)
           if (!snap) {
-            const src = await db.get('assets', ref) // 事务外读取，避免事务内 await
+            const src = await tx.objectStore('assets').get(ref) // 事务内读取快照源
             if (src) {
               snap = { ...src, id: newId(), createdAt: now }
               snapOf.set(ref, snap)
@@ -381,8 +384,7 @@ export const questionRepo = {
       }
       if (changed) paperWrites.push({ ...p, items })
     }
-    // 单事务原子写：删题 → 补快照副本 → 改写卷 → 清理无引用资产 → 置统计脏标记
-    const tx = db.transaction(['questions', 'reviews', 'assets', 'papers', 'meta'], 'readwrite')
+    // 原子写：删题 → 补快照副本 → 改写卷 → 清理无引用资产 → 置统计脏标记
     await tx.objectStore('questions').delete(id)
     for (const r of reviews) await tx.objectStore('reviews').delete(r.id)
     for (const snap of snapOf.values()) await tx.objectStore('assets').put(snap)

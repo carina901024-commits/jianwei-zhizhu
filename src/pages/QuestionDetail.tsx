@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
-  Trash2, PencilLine, Dumbbell, Plus, Save,
+  Trash2, Dumbbell, Plus, Save,
 } from 'lucide-react'
 import dayjs from 'dayjs'
 import { assetRepo, questionRepo, reviewRepo, subjectRepo, categoryRepo, newId, today } from '../db/repo'
 import { fileToSourceAsset } from '../services/image'
 import { dueLabel } from '../services/review'
 import { useAppStore } from '../store/appStore'
-import { AssetImage } from '../components/AssetImage'
 import { vocabName } from '../components/VocabChips'
 import { appAlert, appConfirm } from '../components/Dialogs'
+import { CropEditor } from './CropEditor'
 import type { Question, Review } from '../types'
 import { MAX_AUX_IMAGES } from '../types'
 
@@ -99,9 +99,9 @@ export function QuestionDetail() {
 
   return (
     <div className="detail-page">
-      <div className="detail-image">
-        <AssetImage assetId={q.mainAssetId} alt={q.title} />
-      </div>
+      {/* 重新加工直接在详情页完成：画布 + 工具栏（变白 / 旋转 / 擦除 / 文字 / OCR），保存后就地刷新，无需跳转 */}
+      <CropEditor embedded={{ questionId: q.id, onSaved: (updated) => setQ(updated) }} />
+      <p className="muted small detail-edit-hint">可直接在上方题图上加工（变白 / 旋转 / 擦除 / 文字 / OCR 识别），完成后点「保存修改」</p>
 
       <div className="detail-head">
         <h2>{q.title}</h2>
@@ -120,7 +120,6 @@ export function QuestionDetail() {
           <span className="muted small">累计答对 {q.correctCount} 次 · 复习 {q.reviewCount} 次 · {dueLabel(q)}</span>
         </div>
         <div className="detail-actions">
-          <button className="btn-ghost" onClick={() => navigate(`/crop?question=${q.id}`)}><PencilLine size={15} /> 重新加工</button>
           {q.status === 'mastered' && (
             <button className="btn-ghost" onClick={repractice}><Dumbbell size={15} /> 重练</button>
           )}
@@ -138,7 +137,7 @@ export function QuestionDetail() {
         {q.ocrText ? (
           <p className="ocr-display">{q.ocrText}</p>
         ) : (
-          <p className="muted small">未识别题目文字。可在「重新加工」中使用 OCR 识别。</p>
+          <p className="muted small">未识别题目文字。可在上方题图工具中点「OCR 识别」。</p>
         )}
       </div>
 

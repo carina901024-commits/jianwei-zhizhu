@@ -26,8 +26,8 @@ export function PaperPreview() {
   const { subjects, vocabs } = useAppStore()
   const reasons = vocabs.filter((v) => v.kind === 'reason') // 系统设置的“错误原因”词库
   const [paper, setPaper] = useState<Paper | null>(null)
-  // 题目元信息（科目/日期/已选错因）：按 questionId 回查原题；原题已删则留空供手写
-  const [qmeta, setQmeta] = useState<Record<string, { subject?: string; date?: string; reasonId?: ID }>>({})
+  // 题目元信息（科目/日期/已选错因/笔记）：按 questionId 回查原题；原题已删则留空供手写
+  const [qmeta, setQmeta] = useState<Record<string, { subject?: string; date?: string; reasonId?: ID; note?: string }>>({})
   const wrapRef = useRef<HTMLDivElement>(null)
   const sheetRef = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(1)
@@ -47,11 +47,11 @@ export function PaperPreview() {
     let cancelled = false
     ;(async () => {
       const ids = [...new Set(paper.items.map((it) => it.questionId))]
-      const metas: Record<string, { subject?: string; date?: string; reasonId?: ID }> = {}
+      const metas: Record<string, { subject?: string; date?: string; reasonId?: ID; note?: string }> = {}
       for (const qid of ids) {
         const q = await questionRepo.get(qid).catch(() => undefined)
         if (q && !cancelled) {
-          metas[qid] = { subject: subjects.find((s) => s.id === q.subjectId)?.name, date: q.questionDate, reasonId: q.errorReasonId }
+          metas[qid] = { subject: subjects.find((s) => s.id === q.subjectId)?.name, date: q.questionDate, reasonId: q.errorReasonId, note: q.note }
         }
       }
       if (!cancelled) setQmeta(metas)
@@ -212,7 +212,11 @@ export function PaperPreview() {
               )}
 
               <div className="a4-answer-box">
-                <span className="a4-answer-tab">备注</span>
+                <span className="a4-answer-tab">笔记</span>
+                {/* 错题笔记（错因、思路）：优先用组卷时的快照；旧卷无快照时回查原题 */}
+                {(item.note ?? meta?.note) && (
+                  <div className="a4-answer-note">{item.note ?? meta?.note}</div>
+                )}
                 <div className="a4-answer-space" style={{ minHeight: `${item.blankMm * 2}mm` }} />
               </div>
             </div>
