@@ -25,16 +25,25 @@ export interface TextNote {
   size: number
 }
 
+/** 自动擦除区域（归一化，相对裁剪底图）：一键去手写的检测结果 */
+export interface EraseRect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
 export interface EditState {
   rotate: 0 | 90 | 180 | 270
   whiten: boolean
   strokes: Stroke[]
   strokeIndex: number // 撤销指针（strokes 截断到此）
   texts: TextNote[] // 文字备注
+  autoErase: EraseRect[] // 一键去手写区域（独立于手动笔迹撤销栈，可整体清除）
 }
 
 export function newEditState(): EditState {
-  return { rotate: 0, whiten: false, strokes: [], strokeIndex: 0, texts: [] }
+  return { rotate: 0, whiten: false, strokes: [], strokeIndex: 0, texts: [], autoErase: [] }
 }
 
 /** 把文字备注绘制到画布（编辑预览与烘焙共用） */
@@ -245,6 +254,12 @@ function drawEdit(base: HTMLImageElement | ImageBitmap | HTMLCanvasElement, stat
     ctx.putImageData(data, 0, 0)
   }
 
+  // 一键去手写区域：destination-out 整块抠掉
+  if (state.autoErase.length > 0) {
+    for (const r of state.autoErase) {
+      ctx.fillRect(r.x * canvas.width, r.y * canvas.height, r.w * canvas.width, r.h * canvas.height)
+    }
+  }
   // 擦除笔迹：destination-out
   ctx.globalCompositeOperation = 'destination-out'
   ctx.lineCap = 'round'

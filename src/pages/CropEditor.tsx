@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Undo2, Redo2, Eraser, Save, Eye, RotateCw, Droplets, ScanText, Trash2, SaveAll, Maximize2, ScanLine, Type,
+  Undo2, Redo2, Eraser, Save, Eye, RotateCw, Droplets, ScanText, Trash2, SaveAll, Maximize2, ScanLine, Type, Wand2,
 } from 'lucide-react'
 import dayjs from 'dayjs'
 import {
@@ -11,10 +11,11 @@ import {
 import {
   newEditState, pushStroke, undo as undoStroke, redo as redoStroke, makeThumbAsset, whitenImageData, loadDrawable, drawableSize, drawTextNotes, hitTestTextNote, textNoteBounds,
 } from '../services/image'
-import type { EditState, Stroke, TextNote } from '../services/image'
+import type { EditState, EraseRect, Stroke, TextNote } from '../services/image'
 import { ocrRecognize, ocrStatusLabel, ocrDetectLines } from '../services/ocr'
 import { linesToQuestionBoxes } from '../services/segment'
 import type { SegmentLang } from '../services/segment'
+import { detectInkRegions } from '../services/inkerase'
 import { useAppStore } from '../store/appStore'
 import { VocabChipRow } from '../components/VocabChips'
 import { appAlert, appConfirm } from '../components/Dialogs'
@@ -112,6 +113,12 @@ export function CropEditor({ embedded }: { embedded?: EmbeddedReedit } = {}) {
   const [brushSize, setBrushSize] = useState(0.05)
   const [ocrBusy, setOcrBusy] = useState(false)
   const [ocrProgress, setOcrProgress] = useState('')
+  // 一键去手写：检测中状态 / 强度档位 / 待确认的预览区域
+  const [eraseBusy, setEraseBusy] = useState(false)
+  const [eraseStrength, setEraseStrength] = useState<0 | 1 | 2>(1)
+  const [erasePreview, setErasePreview] = useState<EraseRect[] | null>(null)
+  const erasePreviewRef = useRef<EraseRect[] | null>(null)
+  erasePreviewRef.current = erasePreview
   // 文字备注
   const [textMode, setTextMode] = useState(false)
   const [pendingText, setPendingText] = useState<{ x: number; y: number } | null>(null)
@@ -328,18 +335,41 @@ export function CropEditor({ embedded }: { embedded?: EmbeddedReedit } = {}) {
     ctx.lineJoin = 'round'
     const work = worksRef.current[i]
     if (work) {
+      // 一键去手写区域：白色填充（与手动擦除同一语义）
+      if (work.edit.autoErase.length > 0) {
+        ctx.fillStyle = '#ffffff'
+        for (const r of work.edit.autoErase) {
+          ctx.fillRect(r.x * display.width, r.y * display.height, r.w * display.width, r.h * display.height)
+        }
+      }
       const all = work.edit.strokes.slice(0, work.edit.strokeIndex)
       if (curStrokeRef.current) all.push(curStrokeRef.current)
       for (const stroke of all) drawStrokePath(ctx, stroke, display.width)
       if (work.edit.texts.length > 0) drawTextNotes(ctx, work.edit.texts, display.width, display.height)
     }
+    // 去手写预览：红色半透明罩显示待擦除区域（确认后写入 autoErase）
+    const preview = erasePreviewRef.current
+    if (preview && preview.length > 0) {
+      ctx.fillStyle = 'rgba(225, 29, 72, 0.35)'
+      for (const r of preview) {
+        ctx.fillRect(r.x * display.width, r.y * display.height, r.w * display.width, r.h * display.height)
+      }
+    }
   }, [])
 
+  const prevRotateRef = useRef(0)
   useEffect(() => {
-    if (ready && selBox) rebuildForSelection()
+    if (ready && selBox) {
+      // 旋转后 autoErase 坐标失效，一并清除（手动笔迹维持既有行为）
+      if (prevRotateRef.current !== selEdit.rotate && selEdit.autoErase.length > 0) {
+        updateSelWork({ edit: { ...selEdit, autoErase: [] } })
+      }
+      prevRotateRef.current = selEdit.rotate
+      rebuildForSelection()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, selected, selBoxGeom, selEdit.rotate, selEdit.whiten])
-  useEffect(() => { redraw() }, [redraw, selEdit.strokes, selEdit.strokeIndex, selEdit.texts])
+  useEffect(() => { redraw() }, [redraw, selEdit.strokes, selEdit.strokeIndex, selEdit.texts, selEdit.autoErase, erasePreview])
 
   // ===== 擦除交互（作用于当前选中框） =====
   function toCanvasCoords(e: React.PointerEvent): { x: number; y: number } {
@@ -477,7 +507,7 @@ export function CropEditor({ embedded }: { embedded?: EmbeddedReedit } = {}) {
       const isUntouchedFullBox = boxes.length === 1
         && boxes[0].x === 0 && boxes[0].y === 0 && boxes[0].w === 1 && boxes[0].h === 1
         && works[0] && works[0].edit.strokeIndex === 0 && works[0].edit.rotate === 0
-        && !works[0].edit.whiten && !works[0].ocrText
+        && !works[0].edit.whiten && works[0].edit.autoErase.length === 0 && !works[0].ocrText
       if (isUntouchedFullBox) {
         setWorks((prev) => {
           const next = [...prev]
@@ -678,6 +708,44 @@ export function CropEditor({ embedded }: { embedded?: EmbeddedReedit } = {}) {
     }
   }
 
+  // ===== 一键去手写 =====
+  /** 检测当前选中框的手写/彩色笔迹：OCR 高置信度行作为印刷保护区 + 颜色分割 + 深色连通域 */
+  async function runAutoErase() {
+    if (eraseBusy || erasePreview || !composedRef.current || !selBox) return
+    setEraseBusy(true)
+    try {
+      const composed = composedRef.current
+      let protect: { x0: number; y0: number; x1: number; y1: number }[] = []
+      try {
+        const lines = await ocrDetectLines(composed)
+        protect = lines.filter((l) => l.conf >= 60).map((l) => l.bbox)
+      } catch {
+        // OCR 失败（如模型未缓存且离线）：退化为纯颜色法
+      }
+      const { rects } = detectInkRegions(composed, eraseStrength, protect)
+      if (rects.length === 0) {
+        appAlert('未检测到明显手写或彩色笔迹；可调高强度重试，或用橡皮擦手动处理')
+        return
+      }
+      setErasePreview(rects)
+    } catch (e) {
+      console.error(e)
+      appAlert('去手写检测失败，请重试或使用手动橡皮擦')
+    } finally {
+      setEraseBusy(false)
+    }
+  }
+
+  /** 确认预览：追加进当前框的 autoErase（可多次叠加；撤销栈不受影响） */
+  function confirmAutoErase() {
+    if (!erasePreview || erasePreview.length === 0) { setErasePreview(null); return }
+    const i = selectedRef.current
+    const work = worksRef.current[i]
+    if (!work) return
+    updateSelWork({ edit: { ...work.edit, autoErase: [...work.edit.autoErase, ...erasePreview] } })
+    setErasePreview(null)
+  }
+
   // ===== 烘焙当前选中框 → processed / thumb / original 资产 =====
   async function bakeCurrentAssets(): Promise<{ processedAssetId: ID; thumbAssetId: ID; answerErased: boolean }> {
     const i = selectedRef.current
@@ -693,6 +761,12 @@ export function CropEditor({ embedded }: { embedded?: EmbeddedReedit } = {}) {
     fctx.drawImage(composed, 0, 0)
     fctx.lineCap = 'round'
     fctx.lineJoin = 'round'
+    // 一键去手写区域：白色填充
+    if (work.edit.autoErase.length > 0) {
+      for (const r of work.edit.autoErase) {
+        fctx.fillRect(r.x * final.width, r.y * final.height, r.w * final.width, r.h * final.height)
+      }
+    }
     for (const stroke of work.edit.strokes.slice(0, work.edit.strokeIndex)) drawStrokePath(fctx, stroke, final.width)
     if (work.edit.texts.length > 0) drawTextNotes(fctx, work.edit.texts, final.width, final.height)
     const processedBlob = await canvasToBlob(final)
@@ -704,7 +778,7 @@ export function CropEditor({ embedded }: { embedded?: EmbeddedReedit } = {}) {
     await assetRepo.put(processedAsset)
     const thumb = await makeThumbAsset(processedAsset)
     await assetRepo.put(thumb)
-    return { processedAssetId: processedAsset.id, thumbAssetId: thumb.id, answerErased: work.edit.strokeIndex > 0 }
+    return { processedAssetId: processedAsset.id, thumbAssetId: thumb.id, answerErased: work.edit.strokeIndex > 0 || work.edit.autoErase.length > 0 }
   }
 
   // ===== 保存当前选中的题（source 模式） =====
@@ -849,6 +923,12 @@ export function CropEditor({ embedded }: { embedded?: EmbeddedReedit } = {}) {
     fctx.drawImage(composed, 0, 0)
     fctx.lineCap = 'round'
     fctx.lineJoin = 'round'
+    // 一键去手写区域：白色填充
+    if (work.edit.autoErase.length > 0) {
+      for (const r of work.edit.autoErase) {
+        fctx.fillRect(r.x * final.width, r.y * final.height, r.w * final.width, r.h * final.height)
+      }
+    }
     for (const stroke of work.edit.strokes.slice(0, work.edit.strokeIndex)) drawStrokePath(fctx, stroke, final.width)
     if (work.edit.texts.length > 0) drawTextNotes(fctx, work.edit.texts, final.width, final.height)
     const processedBlob = await canvasToBlob(final)
@@ -860,7 +940,7 @@ export function CropEditor({ embedded }: { embedded?: EmbeddedReedit } = {}) {
     await assetRepo.put(processedAsset)
     const thumb = await makeThumbAsset(processedAsset)
     await assetRepo.put(thumb)
-    return { processedAssetId: processedAsset.id, thumbAssetId: thumb.id, answerErased: work.edit.strokeIndex > 0 }
+    return { processedAssetId: processedAsset.id, thumbAssetId: thumb.id, answerErased: work.edit.strokeIndex > 0 || work.edit.autoErase.length > 0 }
   }
 
   // ===== 重新加工模式保存：替换主图 =====
@@ -932,6 +1012,22 @@ export function CropEditor({ embedded }: { embedded?: EmbeddedReedit } = {}) {
       <button className={`tool-btn ocr-btn${ocrBusy ? ' busy' : ''}`} onClick={runOCR} disabled={ocrBusy} title="OCR 识别（中文/英文/数字/符号）">
         <ScanText size={18} /> {ocrBusy ? ocrProgress || '识别中…' : 'OCR 识别'}
       </button>
+      <button className={`tool-btn ocr-btn${eraseBusy ? ' busy' : ''}`} onClick={runAutoErase} disabled={eraseBusy || !!erasePreview} title="自动检测手写/彩色笔迹，预览确认后一键擦除">
+        <Wand2 size={18} /> {eraseBusy ? '检测中…' : '去手写'}
+      </button>
+      <div className="chip-row" style={{ margin: '6px 0 0' }}>
+        <span className="muted small">擦除强度</span>
+        {[[0, '保守'], [1, '标准'], [2, '激进']].map(([v, n]) => (
+          <button key={v} className={`chip${eraseStrength === v ? ' active' : ''}`} onClick={() => setEraseStrength(v as 0 | 1 | 2)}>{n}</button>
+        ))}
+      </div>
+      {erasePreview && (
+        <div className="chip-row" style={{ margin: '6px 0 0' }}>
+          <span className="muted small">红色区域将被擦除（{erasePreview.length} 处）</span>
+          <button className="btn-primary" onClick={confirmAutoErase}>确认擦除</button>
+          <button className="btn-ghost" onClick={() => setErasePreview(null)}>取消</button>
+        </div>
+      )}
       {textMode && (
         <p className="muted small" style={{ margin: 0 }}>
           文字模式：点击空白处添加备注，点击已有文字可再次编辑
