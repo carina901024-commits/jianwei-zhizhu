@@ -30,6 +30,38 @@ export async function ocrRecognize(
     .join('\n')
 }
 
+/** 行级 OCR 结果：文本 + 置信度 + 像素坐标包围盒（供自动框选聚类使用） */
+export interface OcrLine {
+  text: string
+  conf: number
+  bbox: { x0: number; y0: number; x1: number; y1: number }
+}
+
+interface TessBBox { x0: number; y0: number; x1: number; y1: number }
+interface TessLineLike { text?: string; confidence?: number; bbox?: TessBBox }
+
+/** 结构化识别：请求 tesseract 输出 blocks/paragraphs/lines 层级，拍平为行级包围盒。
+ *  坐标为输入图像的像素坐标；识别不到内容时返回空数组。 */
+export async function ocrDetectLines(
+  image: HTMLCanvasElement | Blob | string,
+  onProgress?: (status: string, progress: number) => void,
+): Promise<OcrLine[]> {
+  const worker = await getWorker(onProgress)
+  const { data } = await worker.recognize(image, {}, { blocks: true })
+  const blocks = (data as unknown as { blocks?: { paragraphs?: { lines?: TessLineLike[] }[] }[] }).blocks ?? []
+  const lines: OcrLine[] = []
+  for (const b of blocks) {
+    for (const p of (b.paragraphs ?? [])) {
+      for (const l of (p.lines ?? [])) {
+        const text = (l.text ?? '').trim()
+        if (!text || !l.bbox) continue
+        lines.push({ text, conf: l.confidence ?? 0, bbox: l.bbox })
+      }
+    }
+  }
+  return lines
+}
+
 export function ocrStatusLabel(status: string, progress: number): string {
   if (status.startsWith('recognizing')) return `识别中 ${Math.round(progress * 100)}%`
   if (status.includes('loading')) return `加载模型 ${Math.round(progress * 100)}%`

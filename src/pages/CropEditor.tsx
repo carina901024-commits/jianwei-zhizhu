@@ -12,10 +12,12 @@ import {
   newEditState, pushStroke, undo as undoStroke, redo as redoStroke, makeThumbAsset, whitenImageData, loadDrawable, drawableSize, drawTextNotes, hitTestTextNote, textNoteBounds,
 } from '../services/image'
 import type { EditState, Stroke, TextNote } from '../services/image'
-import { ocrRecognize, ocrStatusLabel } from '../services/ocr'
+import { ocrRecognize, ocrStatusLabel, ocrDetectLines } from '../services/ocr'
+import { linesToQuestionBoxes } from '../services/segment'
+import type { SegmentLang } from '../services/segment'
 import { useAppStore } from '../store/appStore'
 import { VocabChipRow } from '../components/VocabChips'
-import { appAlert } from '../components/Dialogs'
+import { appAlert, appConfirm } from '../components/Dialogs'
 import type { Box, Draft, ID, Question } from '../types'
 
 // ===== 框选 + 图片加工 一体化页面 =====
@@ -190,6 +192,8 @@ export function CropEditor({ embedded }: { embedded?: EmbeddedReedit } = {}) {
             setWorks([{ edit: newEditState(), ocrText: '', title: '' }])
             setDraftIds([null])
             setSelected(0)
+            // OCR 自动框选：识别题目结构后替换为逐题框（失败/无结构时保留整图框）
+            void autoSegment()
           }
         } else {
           navigate('/capture', { replace: true })
@@ -578,6 +582,76 @@ export function CropEditor({ embedded }: { embedded?: EmbeddedReedit } = {}) {
   }
 
   // ===== OCR =====
+  /** 自动框选语言：英语学科走英语聚类规则（行距更紧凑 + 题组正则） */
+  function segmentLang(): SegmentLang {
+    const n = subject?.name ?? ''
+    return /英语|english/i.test(n) ? 'en' : 'zh'
+  }
+
+  /** OCR 自动框选：整图行级识别 → 聚类成题目框（替换当前全部框） */
+  async function autoSegment() {
+    if (ocrBusy || !baseBlobRef.current) return
+    setOcrBusy(true)
+    setOcrProgress('识别题目中…')
+    try {
+      const drawable = await loadDrawable(baseBlobRef.current)
+      const { width, height } = drawableSize(drawable)
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+      canvas.getContext('2d')!.drawImage(drawable, 0, 0)
+      if (drawable instanceof ImageBitmap) drawable.close()
+      const lines = await ocrDetectLines(canvas, (status, progress) =>
+        setOcrProgress(ocrStatusLabel(status, progress)))
+      const { boxes: seg, titles } = linesToQuestionBoxes(lines, width, height, segmentLang())
+      if (seg.length === 0) {
+        appAlert('未识别出题目结构，已保留手动框选；可在光线充足、页面平整时重试')
+        return
+      }
+      setBoxes(seg)
+      setWorks(seg.map((_, i) => ({ edit: newEditState(), ocrText: '', title: titles[i] ?? '' })))
+      setDraftIds(seg.map(() => null))
+      setSelected(0)
+      prevGeomRef.current = ''
+    } catch (e) {
+      console.error(e)
+      appAlert('自动框选失败（首次使用需联网下载 OCR 模型），可继续手动拖拽画框')
+    } finally {
+      setOcrBusy(false)
+      setOcrProgress('')
+    }
+  }
+
+  /** 立即把当前未保存的框存为草稿（自动框选替换前调用，避免丢失手工框选） */
+  async function saveDraftsNow() {
+    if (!assetParam || !user) return
+    const bs = boxesRef.current
+    if (bs.length === 0) return
+    const s = setRef.current
+    try {
+      for (const id of draftIdsRef.current) { if (id) void draftRepo.delete(id) }
+      for (let i = 0; i < bs.length; i++) {
+        const sid = s.subjectId || subjects[0]?.id || 'sub-math'
+        const d: Draft = {
+          id: newId(),
+          userId: user.id,
+          sourceAssetId: assetParam,
+          box: bs[i],
+          subjectId: sid,
+          categoryId: s.categoryId || undefined,
+          gradeId: s.gradeId,
+          questionTypeId: s.questionTypeId,
+          errorReasonId: s.errorReasonId,
+          questionDate: s.questionDate,
+          status: 'pending',
+          title: worksRef.current[i]?.title?.trim() || `${subjects.find((x) => x.id === sid)?.name ?? ''}错题 ${dayjs().format('MMDD-HHmm')}`,
+          createdAt: new Date().toISOString(),
+        }
+        await draftRepo.put(d)
+      }
+    } catch (e) { console.error('草稿保存失败', e) }
+  }
+
   async function runOCR() {
     if (ocrBusy || !composedRef.current || !selBox) return
     setOcrBusy(true)
@@ -1009,6 +1083,18 @@ export function CropEditor({ embedded }: { embedded?: EmbeddedReedit } = {}) {
         <span className="crop-tip muted small">
           <ScanLine size={13} /> 在题目上拖拽画框 → 选中后下方直接加工，逐题或全部保存
         </span>
+        <button
+          className="btn-ghost"
+          disabled={ocrBusy}
+          onClick={async () => {
+            if (!(await appConfirm('将按 OCR 重新识别题目并替换现有框；未保存的框会先存为草稿。继续吗？'))) return
+            await saveDraftsNow()
+            void autoSegment()
+          }}
+          title="OCR 识别题目结构，自动生成逐题框"
+        >
+          <ScanLine size={15} /> {ocrBusy ? (ocrProgress || '识别中…') : '自动框选'}
+        </button>
         <button className="btn-ghost" onClick={() => navigate('/capture')}><Maximize2 size={15} /> 重新选图</button>
       </div>
 
