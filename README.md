@@ -11,9 +11,11 @@
 | --- | --- |
 | 错题采集 | 拍照 / 相册选图（HEIC 自动转 JPEG）、**单图多题连续框选**（8 向缩放、框内移动、图上删除）、草稿自动留存 |
 | 图片加工 | 橡皮擦除答案（笔刷可调）、撤销/重做、原图对照、纸张变白、旋转、保存自动生成缩略图并保留原图 |
-| 错题管理 | 学科/状态筛选、标题搜索、日期倒序、详情（笔记/复习历史/附图最多 3 张）、软删除 → 回收站恢复/彻底删除 |
+| OCR 识别 | **本地 OCR**（tesseract.js，中英双语，chi_sim + eng）：一键识别当前框内题干文字，结果可编辑并随题目保存；语言模型首次联网下载后浏览器缓存 |
+| 错题管理 | 学科/状态筛选、标题搜索、日期倒序、详情（笔记/复习历史/附图最多 3 张）、年级/题型/错因标签标注（标签库在设置页自定义）、软删除 → 回收站恢复/彻底删除 |
 | 错题复习 | 每日队列（到期 + 久未复习优先，快照防刷新补题）、单题重做、**累计答对 N 次自动已掌握**（默认 3，可设）、答错不清零次日优先、已掌握可重练答错降级 |
 | 练习卷 | 学科/分类/日期区间/状态筛选、随机不放回抽题、手动勾选、题图宽度%、答题空白 mm、可导出原始未擦除答案、A4 预览打印/另存 PDF、**历史卷快照永久留存** |
+| 学习统计 | 总览层（今日待复习 / 掌握率 / 学科分布环形图 / 分类 TOP 5）、趋势层（近 7/30 天复习量柱状+移动平均、每日正确率折线、复习热力图、录入趋势、连续复习天数、平均达成掌握次数）、洞察层（长期沉睡题 / 零复习题 / 连错已掌握题 / 冷题覆盖度） |
 | 用户与设置 | 本地多用户档案切换、每日数量/掌握阈值步进器、常用命名预设、学科分类自主管理、导出/导入（含 base64 图片）、清空数据二次确认、使用指南 |
 
 ## 🚀 运行
@@ -36,9 +38,17 @@ npm run typecheck      # TypeScript 类型检查
 - `dist/` — 标准静态站点，可部署到任意静态服务器 / Nginx / GitHub Pages
 - `cuotiben-offline.html` — **单文件离线版**，拷到任何设备双击即可用（数据仍存各设备浏览器内）
 
+## 🔗 部署与深链接（GitHub Pages）
+
+- 生产构建 `base: '/jianwei-zhizhu/'`（见 `vite.config.ts`），开发服务器保持根路径；BrowserRouter 的 basename 自动跟随该配置
+- **深链接可用**：直达 / 刷新 / 收藏 `/study`、`/stats`、`/questions/:id` 等任意页面均能正确落地
+  - 机制：GitHub Pages 命中 404 时由 `public/404.html` 把完整地址（含 query/hash）存入 `sessionStorage` 并回到应用入口，应用启动时在 `main.tsx` 中 `replaceState` 还原，不重新加载页面
+  - 历史上因缺少 basename 被推到根路径的旧链接（如 `/study`）会被自动映射回项目路径下，同样可还原
+- 部署流水线：push 到 `main` 后由 `.github/workflows/deploy-pages.yml` 自动 `npm ci → build → deploy`
+
 ## 📱 三端适配
 
-- **手机**（390×844 验收视口）：底部四 Tab（错题本 / 复习 / 练习卷 / 我的），顶部安全区适配
+- **手机**（390×844 验收视口）：底部四 Tab（错题本 / 复习练习 / 统计 / 我的），顶部安全区适配；复习与练习卷以 Tab 复用同一页面（/study）
 - **iPad / PC**（≥900px）：左侧导航栏 + 更宽内容区，触屏与鼠标操作均支持（Pointer Events）
 - 支持添加到主屏幕（PWA meta 已配置），深墨绿主题
 
@@ -62,9 +72,9 @@ npm run typecheck      # TypeScript 类型检查
 
 ## 🧱 技术栈
 
-React 18 + TypeScript + Vite 6 · React Router v6 · Zustand · IndexedDB（idb）· dayjs · lucide-react · Canvas 2D
+React 18 + TypeScript + Vite 6 · React Router v6 · Zustand · IndexedDB（idb）· dayjs · lucide-react · Canvas 2D · tesseract.js（本地 OCR）
 
-分层：页面/组件 → 领域服务（`src/services`：复习队列、组卷、图片合成、备份）→ 仓储层（`src/db/repo.ts`）→ IndexedDB。
+分层：页面/组件 → 领域服务（`src/services`：复习队列、组卷、图片合成、OCR、备份）→ 仓储层（`src/db/repo.ts`）→ IndexedDB。
 
 图片编辑采用「底图 + 笔迹列表」模型：撤销/重做操作笔迹；导出按 底图 → 变白滤镜 → 擦除笔迹 顺序合成；手机照片 EXIF 方向已处理。
 
@@ -79,16 +89,18 @@ src/
     repo.ts              # 仓储层（增删改查、软删除、级联清理）
   services/
     image.ts             # 图片：压缩/EXIF/裁剪/变白/擦除合成/缩略图/快照
+    ocr.ts               # 本地 OCR（tesseract.js，中英双语，worker 单例）
     review.ts            # 复习队列快照 + 掌握流转
     paper.ts             # 随机抽题 + 组卷快照固化
     backup.ts            # 导出/导入/清空
   store/appStore.ts      # 全局状态（当前用户/学科/分类/偏好）
-  components/            # 布局（响应式三端）、AssetImage、BottomSheet
-  pages/                 # 12 个路由页面
+  components/            # 布局（响应式三端）、AssetImage、BottomSheet、charts、VocabChips
+  pages/                 # 11 个路由页面 + StoragePanel 等内嵌面板
 ```
 
 ## ⚠️ 已知边界
 
-- v1 不含 OCR / AI 批改 / 云同步（PRD 明确不做，数据字段已预留）
+- **无云端 AI / 无云同步**（PRD 明确不做，数据字段已预留）；OCR 为本地运行（tesseract.js），首次使用需联网下载语言模型，之后浏览器缓存，离线可用
+- OCR 对几何图形、手写公式、模糊/透视变形的印刷体识别有限（识别结果可手动编辑修正）
 - 不同浏览器对 IndexedDB 配额不同，大量高清图建议定期导出备份
 - 打印排版以 Chromium 内核（Chrome / Edge）为验收基线

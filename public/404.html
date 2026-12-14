@@ -3,10 +3,35 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>见微知著 · 页面跳转中…</title>
+  <title>见微知著 · 智能错题本</title>
   <script>
-    // 任何应用路径下的 404（链接被改写/截断等）都自动回到应用首页
-    location.replace('/jianwei-zhizhu/');
+    // GitHub Pages SPA 深链接回退：
+    // 直达/刷新 /study、/questions/:id 等路由时 GitHub Pages 返回本页（404）。
+    // 做法：先把完整地址（含 query/hash）存入 sessionStorage，再回到应用入口；
+    // 应用启动后由 src/main.tsx 读取并还原完整路径（replaceState，不重新加载）。
+    (function () {
+      var BASE = '/jianwei-zhizhu/'
+      var full = location.pathname + location.search + location.hash
+      try { sessionStorage.setItem('spa-redirect-path', full) } catch (e) { /* 隐私模式降级 */ }
+      var p = location.pathname
+      if (p.indexOf(BASE) !== 0) {
+        // 旧链接（历史上曾因缺少 basename 被推到根路径的 /study 等）：
+        // 映射到项目路径下再走一遍回退，最终仍能还原到正确页面
+        location.replace(BASE + p.replace(/^\//, '') + location.search + location.hash)
+        return
+      }
+      var parent = p.replace(/[^/]*$/, '')
+      if (parent === p || parent === '') {
+        // 已到应用入口却仍 404：停止循环，给出手工入口
+        document.documentElement.innerHTML =
+          '<body style="font-family:sans-serif;padding:32px;line-height:1.8">' +
+          '<p>页面不存在或加载失败。</p>' +
+          '<p>请从 <a href="' + BASE + '">首页</a> 进入应用。</p></body>'
+        return
+      }
+      // 去掉末段路径重试（保留 query/hash），逐级上溯直到命中应用入口
+      location.replace(parent + location.search + location.hash)
+    })()
   </script>
 </head>
 <body style="font-family:sans-serif;background:#f6f9f7;color:#176B52;text-align:center;padding-top:40vh;">
