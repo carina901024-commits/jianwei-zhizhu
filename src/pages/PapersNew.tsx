@@ -12,11 +12,15 @@ import type { ID, PaperFilters, Question } from '../types'
 // ===== 制作练习卷：筛选 / 随机手动选题 / 排版参数 / 预览 =====
 
 export function PapersNew() {
-  const { user, subjects, categories, settings } = useAppStore()
+  const { user, subjects, categories, settings, vocabs } = useAppStore()
   const navigate = useNavigate()
+  const qtypes = vocabs.filter((v) => v.kind === 'qtype')
+  const reasons = vocabs.filter((v) => v.kind === 'reason')
 
   const [subjectId, setSubjectId] = useState('')
   const [categoryId, setCategoryId] = useState('')
+  const [qtypeId, setQtypeId] = useState('')
+  const [reasonId, setReasonId] = useState('')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
   const [status, setStatus] = useState<'all' | 'learning' | 'mastered'>('all')
@@ -43,12 +47,14 @@ export function PapersNew() {
     const filters: PaperFilters = {
       subjectId: subjectId || undefined,
       categoryId: categoryId || undefined,
+      questionTypeId: qtypeId || undefined,
+      errorReasonId: reasonId || undefined,
       dateFrom: dateFrom || undefined,
       dateTo: dateTo || undefined,
       status,
     }
     questionRepo.forPaper(user.id, filters).then(setPool)
-  }, [user, subjectId, categoryId, dateFrom, dateTo, status])
+  }, [user, subjectId, categoryId, qtypeId, reasonId, dateFrom, dateTo, status])
 
   // 常用命名预设（R12）
   useEffect(() => {
@@ -82,7 +88,15 @@ export function PapersNew() {
       const paper = await buildPaper({
         userId: user.id,
         title: title.trim() || `${subjects.find((s) => s.id === subjectId)?.name ?? ''}练习卷`,
-        filters: { subjectId: subjectId || undefined, categoryId: categoryId || undefined, dateFrom: dateFrom || undefined, dateTo: dateTo || undefined, status },
+        filters: {
+          subjectId: subjectId || undefined,
+          categoryId: categoryId || undefined,
+          questionTypeId: qtypeId || undefined,
+          errorReasonId: reasonId || undefined,
+          dateFrom: dateFrom || undefined,
+          dateTo: dateTo || undefined,
+          status,
+        },
         selectedIds: ids,
         defaultScale,
         defaultBlankMm,
@@ -118,6 +132,22 @@ export function PapersNew() {
           <button className={`chip${status === 'learning' ? ' active' : ''}`} onClick={() => setStatus('learning')}>待攻克</button>
           <button className={`chip${status === 'mastered' ? ' active' : ''}`} onClick={() => setStatus('mastered')}>已掌握</button>
         </div>
+        {qtypes.length > 0 && (
+          <div className="chip-row">
+            <button className={`chip${qtypeId === '' ? ' active' : ''}`} onClick={() => setQtypeId('')}>全部题型</button>
+            {qtypes.map((v) => (
+              <button key={v.id} className={`chip${qtypeId === v.id ? ' active' : ''}`} onClick={() => setQtypeId(v.id)}>{v.name}</button>
+            ))}
+          </div>
+        )}
+        {reasons.length > 0 && (
+          <div className="chip-row">
+            <button className={`chip${reasonId === '' ? ' active' : ''}`} onClick={() => setReasonId('')}>全部错因</button>
+            {reasons.map((v) => (
+              <button key={v.id} className={`chip${reasonId === v.id ? ' active' : ''}`} onClick={() => setReasonId(v.id)}>{v.name}</button>
+            ))}
+          </div>
+        )}
         <div className="form-row inline">
           <label>日期区间</label>
           <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />

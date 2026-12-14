@@ -335,6 +335,7 @@ img { display: block; }
   display: inline-block;
 }
 .tag-soft { background: var(--accent-soft); color: var(--accent-strong); }
+.tag-reason { background: #fdf0e7; color: #b45309; } /* 错因标签：暖色以区分分类/题型 */
 .tag-learning { background: #fef3c7; color: #92400e; }
 .tag-mastered { background: var(--accent-soft); color: var(--accent-strong); }
 

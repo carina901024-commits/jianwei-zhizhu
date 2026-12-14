@@ -129,9 +129,16 @@ export function Stats() {
     })).filter((x) => x.count > 0).sort((a, b) => b.count - a.count).slice(0, 5)
 
     const { vocabs } = useAppStore.getState()
-    const byReason = vocabs.filter((v) => v.kind === 'reason').map((v) => ({
+    const byReason = vocabs.filter((v) => v.kind === 'reason').map((v) => {
+      const qs = questions.filter((q) => q.errorReasonId === v.id)
+      return {
+        id: v.id, name: v.name, count: qs.length,
+        mRate: qs.length > 0 ? Math.round((qs.filter((q) => q.status === 'mastered').length / qs.length) * 100) : 0,
+      }
+    }).filter((x) => x.count > 0).sort((a, b) => b.count - a.count)
+    const byQtype = vocabs.filter((v) => v.kind === 'qtype').map((v) => ({
       id: v.id, name: v.name,
-      count: questions.filter((q) => q.errorReasonId === v.id).length,
+      count: questions.filter((q) => q.questionTypeId === v.id).length,
     })).filter((x) => x.count > 0).sort((a, b) => b.count - a.count)
 
     // ===== 趋势层 =====
@@ -268,7 +275,7 @@ export function Stats() {
     return {
       learning, mastered, dueToday, masteryRate,
       thisWeekNew, lastWeekNew, weekDiff: thisWeekNew - lastWeekNew,
-      bySubject, byCategory, byReason,
+      bySubject, byCategory, byReason, byQtype,
       reviewBars7, reviewBars30, ratePoints, heatCounts, weekly,
       streak, avgToMaster, threshold,
       reviewTotal: reviews.length,
@@ -285,6 +292,7 @@ export function Stats() {
 
   const maxCategory = Math.max(1, ...stats.byCategory.map((x) => x.count))
   const maxReason = Math.max(1, ...stats.byReason.map((x) => x.count))
+  const maxQtype = Math.max(1, ...stats.byQtype.map((x) => x.count))
   const statusSegments = [
     { value: stats.learning, color: C_LEARNING, name: '待攻克' },
     { value: stats.mastered, color: C_MASTERED, name: '已掌握' },
@@ -377,19 +385,36 @@ export function Stats() {
           </>
         )}
 
-        {/* 错误原因分布（补充维度） */}
-        {stats.byReason.length > 0 && (
+        {/* 题型分布（补充维度） */}
+        {stats.byQtype.length > 0 && (
           <>
-            <div className="muted small">错误原因分布</div>
+            <div className="muted small" style={{ marginTop: 12 }}>题型分布</div>
             <div className="bar-list">
-              {stats.byReason.map((r) => (
-                <div className="bar-row" key={r.id} title={`${r.name}：${r.count} 题`}>
-                  <span className="bar-label">{r.name}</span>
-                  <span className="bar-track"><span className="bar-fill" style={{ width: `${(r.count / maxReason) * 100}%`, background: C_SEQ }} /></span>
-                  <span className="bar-val">{r.count}</span>
+              {stats.byQtype.map((t) => (
+                <div className="bar-row" key={t.id} title={`${t.name}：${t.count} 题`}>
+                  <span className="bar-label">{t.name}</span>
+                  <span className="bar-track"><span className="bar-fill" style={{ width: `${(t.count / maxQtype) * 100}%`, background: C_SEQ }} /></span>
+                  <span className="bar-val">{t.count}</span>
                 </div>
               ))}
             </div>
+          </>
+        )}
+
+        {/* 错误原因分布：题量 + 该错因下题目的掌握率（诊断维度） */}
+        {stats.byReason.length > 0 && (
+          <>
+            <div className="muted small" style={{ marginTop: 12 }}>错误原因分布（按掌握率诊断）</div>
+            <div className="bar-list">
+              {stats.byReason.map((r) => (
+                <div className="bar-row" key={r.id} title={`${r.name}：${r.count} 题，掌握率 ${r.mRate}%`}>
+                  <span className="bar-label">{r.name}</span>
+                  <span className="bar-track"><span className="bar-fill" style={{ width: `${(r.count / maxReason) * 100}%`, background: r.mRate < 50 ? C_LEARNING : C_MASTERED }} /></span>
+                  <span className="bar-val">{r.count} · {r.mRate}%</span>
+                </div>
+              ))}
+            </div>
+            <p className="muted small">条形长度 = 题量；数值 = 题量 · 掌握率。橙色（掌握率 &lt; 50%）的错因建议优先攻克，可在错题本首页按该错因筛选重练</p>
           </>
         )}
         {questions.length === 0 && <p className="muted small">还没有错题数据，去「收题」添加吧</p>}

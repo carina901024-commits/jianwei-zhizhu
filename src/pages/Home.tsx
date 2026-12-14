@@ -12,9 +12,13 @@ import type { Question } from '../types'
 type StatusFilter = 'all' | 'learning' | 'mastered' | 'trash'
 
 export function Home() {
-  const { user, subjects } = useAppStore()
+  const { user, subjects, vocabs } = useAppStore()
   const [questions, setQuestions] = useState<Question[]>([])
   const [subjectId, setSubjectId] = useState<string>('')
+  const [qtypeId, setQtypeId] = useState<string>('')
+  const [reasonId, setReasonId] = useState<string>('')
+  const qtypes = vocabs.filter((v) => v.kind === 'qtype')
+  const reasons = vocabs.filter((v) => v.kind === 'reason')
   const [sp] = useSearchParams()
   const statusParam = sp.get('status') as StatusFilter | null
   const [status, setStatus] = useState<StatusFilter>(statusParam ?? 'all')
@@ -43,16 +47,18 @@ export function Home() {
     } else {
       setQuestions(await questionRepo.list(user.id, {
         subjectId: subjectId || undefined,
+        questionTypeId: qtypeId || undefined,
+        errorReasonId: reasonId || undefined,
         status,
         search: search.trim() || undefined,
       }))
     }
-  }, [user, subjectId, status, search])
+  }, [user, subjectId, qtypeId, reasonId, status, search])
 
   useEffect(() => { load() }, [load])
 
   // 切换视图时退出批量模式
-  useEffect(() => { exitSelect() }, [status, subjectId, search])
+  useEffect(() => { exitSelect() }, [status, subjectId, qtypeId, reasonId, search])
 
   const stats = useMemo(() => {
     const learning = questions.filter((q) => q.status === 'learning' && !q.deletedAt).length
@@ -128,6 +134,23 @@ export function Home() {
           </button>
         ))}
       </div>
+
+      {qtypes.length > 0 && (
+        <div className="chip-row">
+          <button className={`chip${qtypeId === '' ? ' active' : ''}`} onClick={() => setQtypeId('')}>全部题型</button>
+          {qtypes.map((v) => (
+            <button key={v.id} className={`chip${qtypeId === v.id ? ' active' : ''}`} onClick={() => setQtypeId(v.id)}>{v.name}</button>
+          ))}
+        </div>
+      )}
+      {reasons.length > 0 && (
+        <div className="chip-row">
+          <button className={`chip${reasonId === '' ? ' active' : ''}`} onClick={() => setReasonId('')}>全部错因</button>
+          {reasons.map((v) => (
+            <button key={v.id} className={`chip${reasonId === v.id ? ' active' : ''}`} onClick={() => setReasonId(v.id)}>{v.name}</button>
+          ))}
+        </div>
+      )}
 
       <div className="search-bar">
         <Search size={16} />
@@ -212,9 +235,11 @@ function QuestionCard({ q, onClick, onChanged, showTrash, selectMode, checked, o
   onToggle?: () => void
   viewMode?: 'list' | 'grid'
 }) {
-  const { subjects, categories } = useAppStore()
+  const { subjects, categories, vocabs } = useAppStore()
   const subject = subjects.find((s) => s.id === q.subjectId)
   const category = categories.find((c) => c.id === q.categoryId)
+  const qtype = vocabs.find((v) => v.kind === 'qtype' && v.id === q.questionTypeId)
+  const reason = vocabs.find((v) => v.kind === 'reason' && v.id === q.errorReasonId)
   const isGrid = viewMode === 'grid'
 
   return (
@@ -231,6 +256,8 @@ function QuestionCard({ q, onClick, onChanged, showTrash, selectMode, checked, o
         <div className="q-meta">
           {subject && <span className="tag" style={{ background: subject.color }}>{subject.name}</span>}
           {category && !isGrid && <span className="tag tag-soft">{category.name}</span>}
+          {qtype && !isGrid && <span className="tag tag-soft">{qtype.name}</span>}
+          {reason && !isGrid && <span className="tag tag-soft tag-reason">{reason.name}</span>}
           {!isGrid && <span className="q-date">{q.questionDate}</span>}
         </div>
         <div className="q-meta">

@@ -92,6 +92,9 @@ export interface PaperItem {
 export interface PaperFilters {
   subjectId?: ID
   categoryId?: ID
+  gradeId?: ID
+  questionTypeId?: ID
+  errorReasonId?: ID
   dateFrom?: string
   dateTo?: string
   status?: QuestionStatus | 'all'

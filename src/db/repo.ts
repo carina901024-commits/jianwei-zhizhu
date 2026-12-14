@@ -276,6 +276,9 @@ export async function applyRefIndex(idx: AssetRefIndex, pairs: Map<ID, ID>): Pro
 export interface QuestionFilter {
   subjectId?: ID
   categoryId?: ID
+  gradeId?: ID
+  questionTypeId?: ID
+  errorReasonId?: ID
   status?: Question['status'] | 'all'
   search?: string
   includeDeleted?: boolean
@@ -293,6 +296,9 @@ export const questionRepo = {
       if (!filter.includeDeleted && q.deletedAt) return false
       if (filter.subjectId && q.subjectId !== filter.subjectId) return false
       if (filter.categoryId && q.categoryId !== filter.categoryId) return false
+      if (filter.gradeId && q.gradeId !== filter.gradeId) return false
+      if (filter.questionTypeId && q.questionTypeId !== filter.questionTypeId) return false
+      if (filter.errorReasonId && q.errorReasonId !== filter.errorReasonId) return false
       if (filter.status && filter.status !== 'all' && q.status !== filter.status) return false
       if (filter.search && !q.title.includes(filter.search)) return false
       return true
@@ -300,7 +306,7 @@ export const questionRepo = {
     list = list.sort((a, b) => (a.questionDate < b.questionDate ? 1 : a.questionDate > b.questionDate ? -1 : a.createdAt < b.createdAt ? 1 : -1))
     return list
   },
-  /** 练习卷筛选：学科 / 分类 / 日期闭区间 / 状态 */
+  /** 练习卷筛选：学科 / 分类 / 标签（年级/题型/错因）/ 日期闭区间 / 状态 */
   async forPaper(userId: ID, f: PaperFilters): Promise<Question[]> {
     const db = await getDB()
     const all = await db.getAllFromIndex('questions', 'by-user', userId)
@@ -308,6 +314,9 @@ export const questionRepo = {
       if (q.deletedAt) return false
       if (f.subjectId && q.subjectId !== f.subjectId) return false
       if (f.categoryId && q.categoryId !== f.categoryId) return false
+      if (f.gradeId && q.gradeId !== f.gradeId) return false
+      if (f.questionTypeId && q.questionTypeId !== f.questionTypeId) return false
+      if (f.errorReasonId && q.errorReasonId !== f.errorReasonId) return false
       if (f.status && f.status !== 'all' && q.status !== f.status) return false
       if (f.dateFrom && q.questionDate < f.dateFrom) return false
       if (f.dateTo && q.questionDate > f.dateTo) return false
