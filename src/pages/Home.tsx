@@ -27,6 +27,8 @@ export function Home() {
   const statusParam = sp.get('status') as StatusFilter | null
   const [status, setStatus] = useState<StatusFilter>(statusParam ?? 'all')
   const [search, setSearch] = useState('')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
   const [selectMode, setSelectMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [viewMode, setViewMode] = useState<'list' | 'grid'>(
@@ -45,26 +47,42 @@ export function Home() {
 
   const load = useCallback(async () => {
     if (!user) return
+    // 统一筛选条件：分类/年级/题型/错因/日期/关键词对正常列表与回收站同样生效
+    const base = {
+      subjectId: subjectId || undefined,
+      categoryId: categoryId || undefined,
+      gradeId: gradeId || undefined,
+      questionTypeId: qtypeId || undefined,
+      errorReasonId: reasonId || undefined,
+      search: search.trim() || undefined,
+      dateFrom: dateFrom || undefined,
+      dateTo: dateTo || undefined,
+    }
     if (status === 'trash') {
-      const all = await questionRepo.list(user.id, { includeDeleted: true })
+      const all = await questionRepo.list(user.id, { ...base, includeDeleted: true })
       setQuestions(all.filter((q) => q.deletedAt))
     } else {
-      setQuestions(await questionRepo.list(user.id, {
-        subjectId: subjectId || undefined,
-        categoryId: categoryId || undefined,
-        gradeId: gradeId || undefined,
-        questionTypeId: qtypeId || undefined,
-        errorReasonId: reasonId || undefined,
-        status,
-        search: search.trim() || undefined,
-      }))
+      setQuestions(await questionRepo.list(user.id, { ...base, status }))
     }
-  }, [user, subjectId, categoryId, gradeId, qtypeId, reasonId, status, search])
+  }, [user, subjectId, categoryId, gradeId, qtypeId, reasonId, dateFrom, dateTo, status, search])
 
   useEffect(() => { load() }, [load])
 
   // 切换视图时退出批量模式
-  useEffect(() => { exitSelect() }, [status, subjectId, categoryId, gradeId, qtypeId, reasonId, search])
+  useEffect(() => { exitSelect() }, [status, subjectId, categoryId, gradeId, qtypeId, reasonId, dateFrom, dateTo, search])
+
+  const hasFilter = !!(subjectId || categoryId || gradeId || qtypeId || reasonId || dateFrom || dateTo || search.trim())
+
+  function resetFilters() {
+    setSubjectId('')
+    setCategoryId('')
+    setGradeId('')
+    setQtypeId('')
+    setReasonId('')
+    setDateFrom('')
+    setDateTo('')
+    setSearch('')
+  }
 
   const stats = useMemo(() => {
     const learning = questions.filter((q) => q.status === 'learning' && !q.deletedAt).length
@@ -177,7 +195,17 @@ export function Home() {
 
       <div className="search-bar">
         <Search size={16} />
-        <input placeholder="搜索错题标题" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input placeholder="搜索标题 / 题干 / 笔记" value={search} onChange={(e) => setSearch(e.target.value)} />
+      </div>
+
+      <div className="form-row inline">
+        <label>日期</label>
+        <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+        <span className="muted">至</span>
+        <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+        {hasFilter && (
+          <button className="btn-ghost small" onClick={resetFilters}>重置筛选</button>
+        )}
       </div>
 
       {/* 工具行：批量管理 / 回收站 / 视图切换 */}

@@ -281,6 +281,8 @@ export interface QuestionFilter {
   errorReasonId?: ID
   status?: Question['status'] | 'all'
   search?: string
+  dateFrom?: string
+  dateTo?: string
   includeDeleted?: boolean
 }
 
@@ -300,7 +302,14 @@ export const questionRepo = {
       if (filter.questionTypeId && q.questionTypeId !== filter.questionTypeId) return false
       if (filter.errorReasonId && q.errorReasonId !== filter.errorReasonId) return false
       if (filter.status && filter.status !== 'all' && q.status !== filter.status) return false
-      if (filter.search && !q.title.includes(filter.search)) return false
+      if (filter.dateFrom && q.questionDate < filter.dateFrom) return false
+      if (filter.dateTo && q.questionDate > filter.dateTo) return false
+      if (filter.search) {
+        // 搜索覆盖标题 / OCR 题干 / 笔记：标题多为自动生成，只搜标题等于搜不到
+        const s = filter.search.toLowerCase()
+        const hay = `${q.title}\n${q.ocrText ?? ''}\n${q.note ?? ''}`.toLowerCase()
+        if (!hay.includes(s)) return false
+      }
       return true
     })
     list = list.sort((a, b) => (a.questionDate < b.questionDate ? 1 : a.questionDate > b.questionDate ? -1 : a.createdAt < b.createdAt ? 1 : -1))
