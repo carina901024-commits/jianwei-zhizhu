@@ -59,8 +59,7 @@ export function Home() {
       dateTo: dateTo || undefined,
     }
     if (status === 'trash') {
-      const all = await questionRepo.list(user.id, { ...base, includeDeleted: true })
-      setQuestions(all.filter((q) => q.deletedAt))
+      setQuestions(await questionRepo.listDeleted(user.id, base))
     } else {
       setQuestions(await questionRepo.list(user.id, { ...base, status }))
     }
@@ -72,6 +71,11 @@ export function Home() {
   useEffect(() => { exitSelect() }, [status, subjectId, categoryId, gradeId, qtypeId, reasonId, dateFrom, dateTo, search])
 
   const hasFilter = !!(subjectId || categoryId || gradeId || qtypeId || reasonId || dateFrom || dateTo || search.trim())
+
+  // 当前生效的筛选维度数量（回收站横幅展示，避免"筛选残留导致看不见刚删的题"被误判为失效）
+  const activeFilterCount = [
+    subjectId, categoryId, gradeId, qtypeId, reasonId, dateFrom, dateTo, search.trim(),
+  ].filter(Boolean).length
 
   function resetFilters() {
     setSubjectId('')
@@ -226,14 +230,25 @@ export function Home() {
 
       {isTrash && (
         <div className="trash-banner">
-          回收站 · {questions.length} 题
-          <span className="muted small">可恢复或彻底删除</span>
+          回收站 · {questions.length} 题{hasFilter ? '（筛选后）' : ''}
+          <span className="muted small">按删除时间倒序 · 可恢复或彻底删除</span>
+          {hasFilter && (
+            <button className="btn-ghost small" onClick={resetFilters}>清除筛选（{activeFilterCount}）</button>
+          )}
         </div>
       )}
 
       {questions.length === 0 ? (
         isTrash ? (
-          <div className="empty-state small"><p>回收站是空的</p></div>
+          hasFilter ? (
+            // 有筛选时不能提示"回收站是空的"：否则用户会误以为筛选失效或数据丢失
+            <div className="empty-state small">
+              <p>没有符合当前筛选条件的已删除题目</p>
+              <button className="btn-ghost small" onClick={resetFilters}>清除筛选</button>
+            </div>
+          ) : (
+            <div className="empty-state small"><p>回收站是空的</p></div>
+          )
         ) : (
           <div className="empty-state">
             <div className="empty-emoji">📷</div>

@@ -73,3 +73,30 @@ describe('questionRepo.list 筛选', () => {
     expect(none).toEqual([])
   })
 })
+
+describe('questionRepo.listDeleted（回收站专用）', () => {
+  beforeEach(async () => {
+    // 固定外层用例中 q4 的删除/题目日期，避免依赖真实时钟导致顺序不稳定
+    const q4 = (await questionRepo.get('q4'))!
+    await questionRepo.put({ ...q4, questionDate: '2026-12-05', deletedAt: '2026-12-05T08:00:00.000Z' })
+    await questionRepo.put(q({ id: 'd-old', title: '早删除的数学题', questionDate: '2026-12-02', gradeId: 'g2', deletedAt: '2026-12-02T08:00:00.000Z' }))
+    await questionRepo.put(q({ id: 'd-new', title: '刚删除的英语题', questionDate: '2026-12-12', subjectId: 'sub-eng', gradeId: 'g3', deletedAt: '2026-12-12T08:00:00.000Z' }))
+  })
+
+  it('只返回已删除题，且按删除时间倒序（刚删的在最前）', async () => {
+    const ids = (await questionRepo.listDeleted(UID)).map((x) => x.id)
+    expect(ids).toEqual(['d-new', 'q4', 'd-old'])
+    // 未删除的题不出现
+    expect(ids).not.toContain('q1')
+  })
+
+  it('年级 / 学科 / 关键词筛选在回收站生效', async () => {
+    expect((await questionRepo.listDeleted(UID, { gradeId: 'g2' })).map((x) => x.id).sort()).toEqual(['d-old', 'q4'])
+    expect((await questionRepo.listDeleted(UID, { subjectId: 'sub-eng' })).map((x) => x.id)).toEqual(['d-new'])
+    expect((await questionRepo.listDeleted(UID, { search: '早删除' })).map((x) => x.id)).toEqual(['d-old'])
+  })
+
+  it('日期区间在回收站按题目日期过滤', async () => {
+    expect((await questionRepo.listDeleted(UID, { dateFrom: '2026-12-10', dateTo: '2026-12-31' })).map((x) => x.id)).toEqual(['d-new'])
+  })
+})

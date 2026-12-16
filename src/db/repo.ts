@@ -315,6 +315,29 @@ export const questionRepo = {
     list = list.sort((a, b) => (a.questionDate < b.questionDate ? 1 : a.questionDate > b.questionDate ? -1 : a.createdAt < b.createdAt ? 1 : -1))
     return list
   },
+  /** 回收站列表：只看已删除，按删除时间倒序（刚删的排最前），筛选条件与错题本一致 */
+  async listDeleted(userId: ID, filter: Omit<QuestionFilter, 'status' | 'includeDeleted'> = {}): Promise<Question[]> {
+    const db = await getDB()
+    const all = await db.getAllFromIndex('questions', 'by-user', userId)
+    return all
+      .filter((q) => {
+        if (!q.deletedAt) return false
+        if (filter.subjectId && q.subjectId !== filter.subjectId) return false
+        if (filter.categoryId && q.categoryId !== filter.categoryId) return false
+        if (filter.gradeId && q.gradeId !== filter.gradeId) return false
+        if (filter.questionTypeId && q.questionTypeId !== filter.questionTypeId) return false
+        if (filter.errorReasonId && q.errorReasonId !== filter.errorReasonId) return false
+        if (filter.dateFrom && q.questionDate < filter.dateFrom) return false
+        if (filter.dateTo && q.questionDate > filter.dateTo) return false
+        if (filter.search) {
+          const s = filter.search.toLowerCase()
+          const hay = `${q.title}\n${q.ocrText ?? ''}\n${q.note ?? ''}`.toLowerCase()
+          if (!hay.includes(s)) return false
+        }
+        return true
+      })
+      .sort((a, b) => (a.deletedAt! < b.deletedAt! ? 1 : a.deletedAt! > b.deletedAt! ? -1 : 0))
+  },
   /** 练习卷筛选：学科 / 分类 / 标签（年级/题型/错因）/ 日期闭区间 / 状态 */
   async forPaper(userId: ID, f: PaperFilters): Promise<Question[]> {
     const db = await getDB()
