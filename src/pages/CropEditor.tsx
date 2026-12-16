@@ -16,6 +16,7 @@ import { ocrRecognize, ocrStatusLabel, ocrDetectLines } from '../services/ocr'
 import { linesToQuestionBoxes } from '../services/segment'
 import type { SegmentLang } from '../services/segment'
 import { detectInkRegions } from '../services/inkerase'
+import type { ProtectedBox } from '../services/inkerase'
 import { useAppStore } from '../store/appStore'
 import { VocabChipRow } from '../components/VocabChips'
 import { appAlert, appConfirm } from '../components/Dialogs'
@@ -117,6 +118,7 @@ export function CropEditor({ embedded }: { embedded?: EmbeddedReedit } = {}) {
   const [eraseBusy, setEraseBusy] = useState(false)
   const [eraseStrength, setEraseStrength] = useState<0 | 1 | 2>(1)
   const [erasePreview, setErasePreview] = useState<EraseRect[] | null>(null)
+  const [eraseHint, setEraseHint] = useState('')
   const erasePreviewRef = useRef<EraseRect[] | null>(null)
   erasePreviewRef.current = erasePreview
   // 文字备注
@@ -357,16 +359,25 @@ export function CropEditor({ embedded }: { embedded?: EmbeddedReedit } = {}) {
     }
   }, [])
 
-  const prevRotateRef = useRef(0)
+  // 旋转会让 autoErase 的归一化坐标失效：仅在使用者主动旋转同一框时清除（切换框不误清）
+  const rotateSnapRef = useRef<{ sel: number; rotate: number }>({ sel: -1, rotate: 0 })
   useEffect(() => {
-    if (ready && selBox) {
-      // 旋转后 autoErase 坐标失效，一并清除（手动笔迹维持既有行为）
-      if (prevRotateRef.current !== selEdit.rotate && selEdit.autoErase.length > 0) {
-        updateSelWork({ edit: { ...selEdit, autoErase: [] } })
-      }
-      prevRotateRef.current = selEdit.rotate
-      rebuildForSelection()
+    const snap = rotateSnapRef.current
+    if (snap.sel === selected && snap.rotate !== selEdit.rotate && selEdit.autoErase.length > 0) {
+      updateSelWork({ edit: { ...selEdit, autoErase: [] } })
     }
+    rotateSnapRef.current = { sel: selected, rotate: selEdit.rotate }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, selEdit.rotate])
+
+  // 切换选中框 / 旋转 / 变白会重建底图，预览坐标随之失效：清空待确认预览，避免串框误擦
+  useEffect(() => {
+    setErasePreview(null)
+    setEraseHint('')
+  }, [selected, selEdit.rotate, selEdit.whiten])
+
+  useEffect(() => {
+    if (ready && selBox) rebuildForSelection()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, selected, selBoxGeom, selEdit.rotate, selEdit.whiten])
   useEffect(() => { redraw() }, [redraw, selEdit.strokes, selEdit.strokeIndex, selEdit.texts, selEdit.autoErase, erasePreview])
@@ -713,16 +724,32 @@ export function CropEditor({ embedded }: { embedded?: EmbeddedReedit } = {}) {
   async function runAutoErase() {
     if (eraseBusy || erasePreview || !composedRef.current || !selBox) return
     setEraseBusy(true)
+    setEraseHint('')
     try {
       const composed = composedRef.current
-      let protect: { x0: number; y0: number; x1: number; y1: number }[] = []
+      const cw = composed.width
+      const ch = composed.height
+      // OCR 行框是像素坐标，检测函数要归一化坐标——必须换算，否则保护区整体失效
+      let protect: ProtectedBox[] = []
       try {
         const lines = await ocrDetectLines(composed)
-        protect = lines.filter((l) => l.conf >= 60).map((l) => l.bbox)
+        protect = lines
+          .filter((l) => l.conf >= 60)
+          .map((l) => ({
+            x0: l.bbox.x0 / cw,
+            y0: l.bbox.y0 / ch,
+            x1: l.bbox.x1 / cw,
+            y1: l.bbox.y1 / ch,
+          }))
       } catch {
-        // OCR 失败（如模型未缓存且离线）：退化为纯颜色法
+        // OCR 不可用（模型未缓存且离线等）
       }
-      const { rects } = detectInkRegions(composed, eraseStrength, protect)
+      const darkEnabled = protect.length > 0
+      const { rects } = detectInkRegions(composed, eraseStrength, protect, { darkEnabled })
+      if (!darkEnabled) {
+        // 无印刷保护区时不敢碰深色像素（会把题干当手写擦掉），只保留彩色通道
+        setEraseHint('OCR 未识别到印刷文字，本次仅擦除彩色笔迹')
+      }
       if (rects.length === 0) {
         appAlert('未检测到明显手写或彩色笔迹；可调高强度重试，或用橡皮擦手动处理')
         return
@@ -744,6 +771,16 @@ export function CropEditor({ embedded }: { embedded?: EmbeddedReedit } = {}) {
     if (!work) return
     updateSelWork({ edit: { ...work.edit, autoErase: [...work.edit.autoErase, ...erasePreview] } })
     setErasePreview(null)
+  }
+
+  /** 清除当前框的全部自动擦除（误擦时整体还原，不影响手动笔迹） */
+  function clearAutoErase() {
+    const i = selectedRef.current
+    const work = worksRef.current[i]
+    if (!work || work.edit.autoErase.length === 0) return
+    setErasePreview(null)
+    setEraseHint('')
+    updateSelWork({ edit: { ...work.edit, autoErase: [] } })
   }
 
   // ===== 烘焙当前选中框 → processed / thumb / original 资产 =====
@@ -1023,9 +1060,15 @@ export function CropEditor({ embedded }: { embedded?: EmbeddedReedit } = {}) {
       </div>
       {erasePreview && (
         <div className="chip-row" style={{ margin: '6px 0 0' }}>
-          <span className="muted small">红色区域将被擦除（{erasePreview.length} 处）</span>
+          <span className="muted small">红色区域将被擦除（{erasePreview.length} 处）{eraseHint ? ` · ${eraseHint}` : ''}</span>
           <button className="btn-primary" onClick={confirmAutoErase}>确认擦除</button>
-          <button className="btn-ghost" onClick={() => setErasePreview(null)}>取消</button>
+          <button className="btn-ghost" onClick={() => { setErasePreview(null); setEraseHint('') }}>取消</button>
+        </div>
+      )}
+      {selWork.edit.autoErase.length > 0 && (
+        <div className="chip-row" style={{ margin: '6px 0 0' }}>
+          <span className="muted small">已自动擦除 {selWork.edit.autoErase.length} 处</span>
+          <button className="btn-ghost" onClick={clearAutoErase}>清除自动擦除</button>
         </div>
       )}
       {textMode && (

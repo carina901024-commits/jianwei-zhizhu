@@ -19,7 +19,9 @@ const SAT_THRESHOLD = [0.28, 0.22, 0.16] // 彩色判定：max(RGB)-min(RGB) 阈
 const LUM_MIN = 8 // 亮度下限（仅排除全黑边框等极端值；黑笔笔迹本身就在此区间内）
 const LUM_MAX = 220 // 亮度上限（近白背景跳过）
 const DARK_LUM = 140 // 深色像素阈值（黑笔手写 + 印刷字候选）
-const MAX_COMPONENT_AREA = 0.02 // 深色组件面积上限（占全图比例）
+// 深色组件面积上限（占裁剪图比例，按强度档）：裁剪图多为单题，比例需比整页宽松
+const MAX_COMPONENT_AREA = [0.015, 0.04, 0.1]
+const MAX_COLOR_AREA = 0.35 // 彩色组件面积上限：仅排除整块彩色插图，正常笔迹不受限
 const MAX_FILL_RATIO = 0.55 // 深色组件外接框填充率上限（超过视为实心块/图形）
 const RECT_PAD = 3 // 外接矩形外扩（降采样像素）
 const PROTECT_PAD = 2 // 保护区外扩（降采样像素）
@@ -29,6 +31,7 @@ export interface InkEraseResult {
   stats: { inkPixels: number; components: number }
 }
 
+/** 印刷保护区：**归一化**坐标（0~1，相对输入图像） */
 export interface ProtectedBox {
   x0: number
   y0: number
@@ -43,12 +46,19 @@ export interface RawPixels {
   height: number
 }
 
+export interface DetectOptions {
+  /** 深色通道开关：OCR 保护区不可用时应关闭，否则印刷体会被当作手写大面积误擦 */
+  darkEnabled?: boolean
+}
+
 /** 纯函数：在像素数据上检测笔迹区域，返回归一化矩形 */
 export function detectInkFromPixels(
   px: RawPixels,
   strength: EraseStrength = 1,
   protectedBoxes: ProtectedBox[] = [],
+  opts: DetectOptions = {},
 ): InkEraseResult {
+  const darkEnabled = opts.darkEnabled ?? true
   const { width: w, height: h, data } = px
   const rects: EraseRect[] = []
   if (w <= 0 || h <= 0 || data.length < w * h * 4) return { rects, stats: { inkPixels: 0, components: 0 } }
@@ -80,9 +90,10 @@ export function detectInkFromPixels(
   const visited = new Uint8Array(w * h)
   const stack = new Int32Array(w * h)
   let components = 0
-  const maxArea = Math.max(16, w * h * MAX_COMPONENT_AREA)
+  const maxArea = Math.max(16, w * h * MAX_COMPONENT_AREA[strength])
+  const maxColorArea = Math.max(16, w * h * MAX_COLOR_AREA)
 
-  const componentsOf = (mask: Uint8Array, useProtection: boolean, checkFill: boolean, checkArea: boolean) => {
+  const componentsOf = (mask: Uint8Array, useProtection: boolean, checkFill: boolean, areaCap: number) => {
     for (let start = 0; start < w * h; start++) {
       if (!mask[start] || visited[start]) continue
       let sp = 0
@@ -108,7 +119,7 @@ export function detectInkFromPixels(
       const bw = maxX - minX + 1
       const bh = maxY - minY + 1
       if (touchedProtect) continue
-      if (checkArea && area > maxArea) continue
+      if (area > areaCap) continue
       if (checkFill && area / (bw * bh) > MAX_FILL_RATIO) continue
       rects.push({
         x: Math.max(0, (minX - RECT_PAD) / w),
@@ -119,10 +130,10 @@ export function detectInkFromPixels(
     }
   }
 
-  // 彩色笔迹：不过保护区（红笔批改常套在印刷字外）、不查填充率与面积
-  componentsOf(inkMask, false, false, false)
-  // 深色候选：需避开 OCR 印刷保护区，且要求笔画稀疏、面积有限
-  componentsOf(darkMask, true, true, true)
+  // 彩色笔迹：不过保护区（红笔批改常套在印刷字外）、不查填充率，仅排除整块彩色插图
+  componentsOf(inkMask, false, false, maxColorArea)
+  // 深色候选：需避开 OCR 印刷保护区，且要求笔画稀疏、面积有限（OCR 保护区不可用时整体关闭）
+  if (darkEnabled) componentsOf(darkMask, true, true, maxArea)
 
   return { rects, stats: { inkPixels, components } }
 }
@@ -132,6 +143,7 @@ export function detectInkRegions(
   canvas: HTMLCanvasElement,
   strength: EraseStrength = 1,
   protectedBoxes: ProtectedBox[] = [],
+  opts: DetectOptions = {},
 ): InkEraseResult {
   const scale = Math.min(1, MAX_SIDE / Math.max(canvas.width, canvas.height))
   const w = Math.max(1, Math.round(canvas.width * scale))
@@ -142,5 +154,5 @@ export function detectInkRegions(
   const ctx = c.getContext('2d')!
   ctx.drawImage(canvas, 0, 0, w, h)
   const data = ctx.getImageData(0, 0, w, h)
-  return detectInkFromPixels({ data: data.data, width: w, height: h }, strength, protectedBoxes)
+  return detectInkFromPixels({ data: data.data, width: w, height: h }, strength, protectedBoxes, opts)
 }

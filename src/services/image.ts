@@ -254,8 +254,9 @@ function drawEdit(base: HTMLImageElement | ImageBitmap | HTMLCanvasElement, stat
     ctx.putImageData(data, 0, 0)
   }
 
-  // 一键去手写区域：destination-out 整块抠掉
+  // 一键去手写区域：白色填充（必须显式设白色，默认填充色是黑色）
   if (state.autoErase.length > 0) {
+    ctx.fillStyle = '#ffffff'
     for (const r of state.autoErase) {
       ctx.fillRect(r.x * canvas.width, r.y * canvas.height, r.w * canvas.width, r.h * canvas.height)
     }

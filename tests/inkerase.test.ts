@@ -99,4 +99,30 @@ describe('detectInkFromPixels', () => {
     const { rects } = detectInkFromPixels({ data, width: W, height: H })
     expect(rects.length).toBe(0)
   })
+
+  it('darkEnabled=false 时即使无保护区也不检测深色笔迹（防误擦印刷体）', () => {
+    const data = makeCanvas()
+    drawSparseStroke(data, 60, 60, 78, 78)
+    const on = detectInkFromPixels({ data, width: W, height: H }, 1, [], { darkEnabled: true })
+    const off = detectInkFromPixels({ data, width: W, height: H }, 1, [], { darkEnabled: false })
+    expect(on.rects.length).toBe(1)
+    expect(off.rects.length).toBe(0)
+  })
+
+  it('darkEnabled=false 时彩色笔迹仍可检测', () => {
+    const data = makeCanvas()
+    fillRect(data, 30, 40, 45, 55, [37, 99, 235])
+    const { rects } = detectInkFromPixels({ data, width: W, height: H }, 1, [], { darkEnabled: false })
+    expect(rects.length).toBe(1)
+  })
+
+  it('归一化保护区正确换算（像素坐标误传时保护会失效，此例锁定约定）', () => {
+    const data = makeCanvas()
+    drawSparseStroke(data, 60, 60, 78, 78) // 位于 (0.6~0.78) 区域
+    const normalized: ProtectedBox[] = [{ x0: 0.55, y0: 0.55, x1: 0.85, y1: 0.85 }]
+    expect(detectInkFromPixels({ data, width: W, height: H }, 1, normalized).rects.length).toBe(0)
+    // 误把像素框当归一化传入（x0=60 表示图宽 60 倍处）→ 保护不到实际笔迹
+    const asPixels: ProtectedBox[] = [{ x0: 60, y0: 60, x1: 78, y1: 78 }]
+    expect(detectInkFromPixels({ data, width: W, height: H }, 1, asPixels).rects.length).toBe(1)
+  })
 })
